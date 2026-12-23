@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a26">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Ada</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+  <main id="pair" hidden>
+    <img src="/icon.png" alt="" width="72" height="72">
+    <h1>Telefonu eşleştir</h1>
+    <p>Bilgisayarda Ada → Ayarlar → Sesli asistan bölümündeki kodu yaz.</p>
+    <input id="code" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="9" aria-label="Eşleştirme kodu" placeholder="ABCD-2345">
+    <button id="pair-go" class="main">Eşleştir</button>
+    <p id="pair-msg" class="err" role="status"></p>
+  </main>
+
+  <div id="app" hidden>
+    <header><b>Ada</b><span id="state" role="status">Bağlanıyor…</span><button id="monitor" hidden>Ekran 1</button><button id="bell" aria-pressed="false" hidden>Bildirim</button></header>
+    <section id="view" aria-label="Bilgisayarın canlı ekranı">
+      <div id="zoom"><img id="frame" alt="Bilgisayarın canlı ekranı" draggable="false" hidden></div>
+      <p id="cover">Ekran geliyor…</p>
+      <i id="dot" hidden></i>
+    </section>
+    <div class="over"><button id="ctl" aria-pressed="false">Dokunarak kullan</button><button id="big" aria-pressed="false">Büyüt</button><button id="pause" aria-pressed="false">Duraklat</button></div>
+    <div id="keys" hidden>
+      <button data-k="enter">Enter</button><button data-k="backspace">Sil</button><button data-k="esc">Esc</button><button data-k="tab">Tab</button><button data-k="alt+tab">Pencere değiştir</button><button data-k="win">Başlat</button><button data-k="ctrl+z">Geri al</button><button data-k="ctrl+c">Kopyala</button><button data-k="ctrl+v">Yapıştır</button><button data-k="up">↑</button><button data-k="down">↓</button><button data-k="left">←</button><button data-k="right">→</button>
+    </div>
+    <div id="fresh" class="bar" hidden><span>Ada'nın yeni sürümü hazır.</span><button id="restart" class="main">Yeniden başlat</button></div>
+    <section id="log" aria-live="polite"><p class="hint">Mikrofona dokun ve söyle: “Spotify'ı aç”, “masaüstündeki notları özetle”.</p></section>
+    <footer>
+      <p id="live" hidden></p>
+      <div id="macros" aria-label="Kısayollar" hidden></div>
+      <div class="row">
+        <button id="cont" aria-pressed="false">Sürekli</button>
+        <button id="mic" aria-label="Konuş"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+        <button id="stop">Durdur</button>
+      </div>
+      <form id="write"><input id="text" type="text" autocomplete="off" placeholder="Ya da yaz…" aria-label="Komut yaz"><button>Gönder</button></form>
+    </footer>
+  </div>
+  <script src="/touch.js"></script>
+  <script src="/phone.js"></script>
+</body>
+</html>

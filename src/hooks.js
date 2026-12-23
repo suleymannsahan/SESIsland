@@ -29,6 +29,11 @@ function hookEntry(port, maxTime, query = '') {
   };
 }
 
+// Only for the assistant's own Claude (`claude --settings`): steps that may not be taken back wait at
+// Ada until the user says yes. Nothing is written to the user's settings.
+// The other one only tells Ada that hooks are running at all.
+const riskSettings = (port) => ({ hooks: { UserPromptSubmit: [{ hooks: [hookEntry(port, 5)] }], PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [hookEntry(port, 330, '?wait=risk')] }] } });
+
 // Kept for tests: the equivalent single-line command.
 function cmd(port, maxTime) {
   const e = hookEntry(port, maxTime);
@@ -124,4 +129,4 @@ function isOutdated(port) {
   }
 }
 
-module.exports = { install, uninstall, isInstalled, isOutdated, SETTINGS, EVENTS, cmd, hookEntry };
+module.exports = { install, uninstall, isInstalled, isOutdated, SETTINGS, EVENTS, cmd, hookEntry, riskSettings };

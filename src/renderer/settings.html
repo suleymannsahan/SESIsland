@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
   <title>Ada · Ayarlar</title>
   <link rel="stylesheet" href="settings.css">
 </head>
@@ -24,6 +24,7 @@
 
     <span class="grp">Çalışma</span>
     <a href="#claude" data-ic="claude"><i></i>Claude</a>
+    <a href="#sesli" data-ic="mic"><i></i>Sesli asistan</a>
     <a href="#pomodoro" data-ic="timer"><i></i>Pomodoro</a>
     <a href="#ders" data-ic="book"><i></i>Ders programı</a>
     <a href="#takvim" data-ic="cal"><i></i>Takvim</a>
@@ -168,6 +169,140 @@
       <div class="card">
         <h2>Claude Desktop</h2>
         <label class="toggle"><input type="checkbox" id="opt-desktopWatcher"><span>Claude Desktop sohbetini izle <em>Desktop yanıt yazarken ve izin isterken adada görünür.</em></span></label>
+      </div>
+    </section>
+
+    <!-- ================================================= Sesli asistan -->
+    <section id="sesli" aria-labelledby="vo-h">
+      <header class="page-h"><h1 id="vo-h">Sesli asistan</h1><p>Ctrl+Alt+S ile aç; sen kapatana kadar dinler. Claude çalışırken aynı kısayol işi durdurur.</p></header>
+      <div class="card">
+        <div class="card-h"><h2>Canlı ses tanıma</h2><span class="spacer"></span><span id="vl-badge" class="badge">…</span></div>
+        <p class="fine">En hızlısı: konuşurken kelimelerin adada belirir, komut cümlen biter bitmez başlar. Deepgram'da ücretsiz hesap aç, API anahtarı oluştur ve buraya yapıştır. Yalnızca konuşma duyulduğunda ses gönderilir.</p>
+        <label for="vl-key" class="f-l">Deepgram API anahtarı</label>
+        <div class="row">
+          <input id="vl-key" type="password" spellcheck="false" autocomplete="off">
+          <button id="vl-save" class="ghost">Kaydet</button>
+          <button id="vl-remove" class="ghost" hidden>Sil</button>
+        </div>
+        <button class="ghost sm" data-open="https://console.deepgram.com/">Deepgram sayfasını aç</button>
+        <p id="vl-msg" class="msg" role="status"></p>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Yedek ses tanıma</h2><span class="spacer"></span><span id="vo-badge" class="badge">…</span></div>
+        <p class="fine">Canlı ses tanıma yoksa ya da bağlantısı koparsa konuşman Groq'un Whisper hizmetiyle yazıya çevrilir. Asistan açıkken mikrofon da açıktır; konuşma duyduğunda o parçayı Groq'a gönderir, sessizlik gönderilmez.</p>
+        <label for="vo-key" class="f-l">Groq API anahtarı</label>
+        <div class="row">
+          <input id="vo-key" type="password" spellcheck="false" autocomplete="off" placeholder="gsk_…">
+          <button id="vo-save" class="ghost">Kaydet</button>
+          <button id="vo-remove" class="ghost" hidden>Sil</button>
+        </div>
+        <button class="ghost sm" data-open="https://console.groq.com/keys">Groq anahtar sayfasını aç</button>
+        <p id="vo-msg" class="msg" role="status"></p>
+        <p id="vo-warn" class="warn-box" hidden></p>
+      </div>
+      <div class="card">
+        <h2>Mikrofon</h2>
+        <div class="field">
+          <label for="opt-voiceMic" class="f-l">Kullanılacak mikrofon</label>
+          <select id="opt-voiceMic"><option value="">Windows'un varsayılanı</option></select>
+        </div>
+        <div class="row">
+          <button id="mic-try" class="ghost">Mikrofonu dene</button>
+          <span class="mic-meter" aria-hidden="true"><b id="mic-bar"></b></span>
+        </div>
+        <p id="mic-msg" class="msg" role="status"></p>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Telefondan komut</h2><span class="spacer"></span><span id="ph-badge" class="badge">…</span></div>
+        <p class="fine">Telefonda açılan küçük bir sayfadan konuşursun, iş bilgisayarda yapılır. Bağlantı, kendi cihazların arasında özel ağ kuran Tailscale üzerinden gider; Ada internete açılmaz. Bilgisayara ve telefona Tailscale kur, ikisinde de aynı hesapla giriş yap.</p>
+        <div class="row">
+          <button id="ph-on" class="ghost">Telefonu aç</button>
+          <button id="ph-code" class="ghost" hidden>Telefon eşleştir</button>
+          <button id="ph-off" class="ghost" hidden>Kapat</button>
+          <button class="ghost" data-open="https://tailscale.com/download">Tailscale'i indir</button>
+        </div>
+        <p id="ph-msg" class="msg" role="status"></p>
+        <button id="ph-visit" class="ghost sm" hidden>Tailscale onay sayfasını aç</button>
+        <div id="ph-pair" class="ph-pair" hidden>
+          <img id="ph-qr" alt="Eşleştirme QR kodu" width="180" height="180">
+          <div><p>iPhone kamerasıyla okut. Kod sorarsa:</p><b id="ph-num"></b><p class="fine">5 dakika geçerli, bir kez kullanılır. Bu kodu kimseye verme: eşleşen telefon bilgisayarını yönetebilir.</p></div>
+        </div>
+        <div id="ph-list" class="heard"></div>
+      </div>
+      <div class="card">
+        <h2>Kısayolların</h2>
+        <p class="fine">Tek sözle birkaç iş. Konuşarak da ekleyebilirsin: “Ders modu deyince Chrome'u aç, Spotify'ı aç ve sesi 30 yap.”</p>
+        <div id="sc-list" class="heard"></div>
+        <button id="sc-new" class="ghost">Kısayol ekle</button>
+        <div id="sc-edit" class="sc-edit" hidden>
+          <label for="sc-name" class="f-l">Söyleyeceğin söz</label>
+          <input id="sc-name" type="text" maxlength="40" autocomplete="off" placeholder="ders modu">
+          <label for="sc-steps" class="f-l">Yapılacaklar <em>Her satıra bir komut, söyler gibi yaz</em></label>
+          <textarea id="sc-steps" rows="4" spellcheck="false" placeholder="Chrome'u aç"></textarea>
+          <div class="row"><button id="sc-save" class="ghost">Kaydet</button><button id="sc-cancel" class="ghost">Vazgeç</button></div>
+        </div>
+        <p id="sc-msg" class="msg" role="status"></p>
+      </div>
+      <div class="card">
+        <h2>Öğrendiklerim</h2>
+        <p class="fine">Ekranda yaptığım işlerin yolu. Aynı işi iki kez aynı yoldan yapınca, sonrakinde Claude'u beklemeden kendim yaparım. Yanlışsa “öyle değil” de. Yazılan metinler saklanmaz.</p>
+        <div id="ln-list" class="heard"></div>
+      </div>
+      <div class="card">
+        <h2>Düzelttiklerin</h2>
+        <p class="fine">Yanlış anlarsam “Öyle değil, Chrome'u aç demek istedim” de. Hem onu yaparım hem de bir dahaki sefere doğru anlarım.</p>
+        <div id="fx-list" class="heard"></div>
+      </div>
+      <div class="card">
+        <h2>Ders modu</h2>
+        <p class="fine">“Derse başlıyorum” deyince pomodoro başlar, Ada'nın bildirimleri susar ve buradakiler açılır. “Ders bitti” deyince eski hâline döner.</p>
+        <label for="opt-studyItems" class="f-l">Açılacaklar <em>Her satıra bir komut, klasör ya da adres</em></label>
+        <textarea id="opt-studyItems" rows="4" spellcheck="false" placeholder="Classroom'u aç"></textarea>
+      </div>
+      <div class="card">
+        <h2>Projelerin</h2>
+        <p class="fine">“Projede şu hatayı düzelt” de; Claude Code o klasörde arka planda çalışır, bitince haber veririm. Ad vermezsen ilk satırdaki proje kullanılır.</p>
+        <label for="opt-voiceProjects" class="f-l">Projeler <em>Her satıra bir tane: ad = klasör</em></label>
+        <textarea id="opt-voiceProjects" rows="3" spellcheck="false" placeholder="Ada = C:\Projeler\ada"></textarea>
+        <button id="pr-pick" class="ghost">Klasör ekle</button>
+      </div>
+      <div class="card">
+        <h2>Karta kod yükleme</h2>
+        <p class="fine">“Kodu ESP32'ye yükle” deyince derleyip yüklerim. Hata çıkarsa ya da kart açılırken çökerse sebebini açıklarım. PlatformIO ve Arduino projeleriyle çalışır.</p>
+        <p id="bd-dir" class="fine"></p>
+        <button id="bd-pick" class="ghost">Proje klasörünü seç</button>
+        <label for="opt-boardFqbn" class="f-l">Arduino kart kodu <em>Yalnızca Arduino projeleri için</em></label>
+        <input id="opt-boardFqbn" type="text" spellcheck="false" autocomplete="off" placeholder="esp32:esp32:esp32">
+      </div>
+      <div class="card">
+        <h2>Hızım</h2>
+        <p class="fine">Son kelimenden sonra ne kadar sürdüğü. Diskte yalnızca süreler durur, ne söylediğin yazılmaz.</p>
+        <div id="sp-list" class="heard"></div>
+        <button id="sp-clear" class="ghost sm">Ölçümleri sil</button>
+      </div>
+      <div class="card">
+        <h2>Son duyduklarım</h2>
+        <p class="fine">Söylediklerinin nasıl anlaşıldığı. Diske yazılmaz, Ada kapanınca silinir.</p>
+        <div id="vo-heard" class="heard"></div>
+      </div>
+      <div class="card">
+        <h2>Claude</h2>
+        <div class="field row-field">
+          <label for="opt-voiceModel" class="f-l">Model <em>Hızlı komutlar Claude'a gitmez</em></label>
+          <select id="opt-voiceModel">
+            <option value="auto">Otomatik (basit iş Haiku, zor iş Sonnet)</option><option value="haiku">Haiku (en hızlı)</option><option value="sonnet">Sonnet (dengeli)</option><option value="opus">Opus (en güçlü)</option><option value="">Claude Code'daki ayar</option>
+          </select>
+        </div>
+        <label class="toggle"><input type="checkbox" id="opt-voiceAuto"><span>İzin sormadan yap <em>Söylediğin işi onay beklemeden bitirir. Her adımı Claude Code kendi denetler, riskli bulduğunu yapmaz.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceRisk"><span>Geri alınamayan işlerde bir kez sor <em>“İzin sormadan yap” açıkken de silme, gönderme, ödeme ve bilgisayarı kapatma senden onay bekler.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceScreen"><span>Ekranımı görsün ve kullansın <em>Fareyi ve klavyeyi gözünün önünde kullanır. Düğme adları ve ekran görüntüleri Claude'a gider.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceName"><span>Claude işleri için “Ada” demem gereksin <em>Kapalıyken sohbet gibi duran cümleleri eler, ama videodaki bir emir cümlesini komut sanabilir.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceAura"><span>Ekran kenarında renkli ışık <em>Konuşurken ekranın kenarları sesine göre parlar; Ada düşünürken ve çalışırken renk değiştirir.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceCursor"><span>Ada'nın kendi imleci olsun <em>Ekranı kullanırken renkli, ayrı bir imleç görürsün; senin faren tıklamadan sonra yerine döner.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceMorning"><span>Sabah günümü göster <em>Günün ilk selamından sonra dersler, sınavlar ve takvim tek kartta. İstediğin zaman “günümü özetle” de.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceSuggest"><span>Kısayol öner <em>Hep arka arkaya söylediğin iki komutu fark edip tek söze bağlamayı teklif eder.</em></span></label>
+        <label class="toggle"><input type="checkbox" id="opt-voiceTalk"><span>Cevapları sesli oku <em>Okurken seni dinleyemez. Kapalıyken cevap sadece adada yazar.</em></span></label>
+        <p class="fine">Hızlı komutların dışındaki istekler bu bilgisayardaki Claude Code'a gider ve kendi hesabının limitinden düşer. “İzin sormadan yap” kapalıysa dosya değiştirme, komut çalıştırma ve tıklamalar için adada iznin sorulur.</p>
       </div>
     </section>
 

@@ -40,6 +40,7 @@ class Timers extends EventEmitter {
       dur: end - now,
       paused: null,       // remaining ms while paused
       ringing: false,
+      phone: String(t.phone || '').slice(0, 40),   // the phone that set it is told when it ends
     };
     const list = [...this.list(), item].sort((a, b) => a.end - b.end).slice(0, MAX);
     this.save(list);

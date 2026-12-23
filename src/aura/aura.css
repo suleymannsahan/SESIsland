@@ -1,0 +1,61 @@
+/* The light round the screen while you talk to Ada, and Ada's own mouse pointer.
+   Only transforms and opacity move, so the graphics card does it and the processor rests. */
+:root { --lvl: 0; --depth: 120px; --c1: #2fd6c3; --c2: #3f8cff; --c3: #9a6bff; --c4: #ff6fa5; --c5: #ffb65c; --speed: 9s; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; font: 600 13px/1.2 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; cursor: none; user-select: none; }
+
+#edge { position: fixed; inset: 0; opacity: 0; transition: opacity .45s ease; }
+body:not([data-mode="off"]) #edge { opacity: 1; transition-duration: .18s; }
+body[data-mode="think"] { --speed: 6s; --c1: #3f8cff; --c2: #7b6bff; --c3: #b06bff; --c4: #7b6bff; --c5: #2fb6ff; }
+body[data-mode="work"] { --speed: 7s; --c1: #ffcf6b; --c2: #ff9d5c; --c3: #f0528f; --c4: #ff9d5c; --c5: #ffe3a3; }
+body[data-mode="done"] { --c1: #3ddc97; --c2: #7cf0c0; --c3: #2fd6c3; --c4: #7cf0c0; --c5: #3ddc97; }
+body[data-mode="error"] { --c1: #ff5c5c; --c2: #ff8a5c; --c3: #ff5c7a; --c4: #ff8a5c; --c5: #ff5c5c; }
+
+.side { position: absolute; overflow: hidden; }
+.top, .bottom { left: 0; right: 0; height: var(--depth); }
+.left, .right { top: 0; bottom: 0; width: var(--depth); }
+.top { top: 0; } .bottom { bottom: 0; } .left { left: 0; } .right { right: 0; }
+.grow { position: absolute; inset: 0; overflow: hidden; opacity: calc(.5 + var(--lvl) * .5); transition: transform .12s ease-out, opacity .12s ease-out; }
+.top .grow, .bottom .grow { transform: scaleY(calc(.34 + var(--lvl) * .66)); }
+.left .grow, .right .grow { transform: scaleX(calc(.34 + var(--lvl) * .66)); }
+.top .grow { transform-origin: top; -webkit-mask-image: linear-gradient(to bottom, #000, rgba(0,0,0,.42) 22%, rgba(0,0,0,.12) 55%, transparent); }
+.bottom .grow { transform-origin: bottom; -webkit-mask-image: linear-gradient(to top, #000, rgba(0,0,0,.42) 22%, rgba(0,0,0,.12) 55%, transparent); }
+.left .grow { transform-origin: left; -webkit-mask-image: linear-gradient(to right, #000, rgba(0,0,0,.42) 22%, rgba(0,0,0,.12) 55%, transparent); }
+.right .grow { transform-origin: right; -webkit-mask-image: linear-gradient(to left, #000, rgba(0,0,0,.42) 22%, rgba(0,0,0,.12) 55%, transparent); }
+/* the colours run round the screen: right along the top, down the right side, back along the bottom */
+.side i { position: absolute; display: block; will-change: transform; }
+.top i, .bottom i { top: 0; bottom: 0; left: -100%; width: 200%; background: linear-gradient(90deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c1)); }
+.left i, .right i { left: 0; right: 0; top: -100%; height: 200%; background: linear-gradient(180deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c1), var(--c2), var(--c3), var(--c4), var(--c5), var(--c1)); }
+.top i { animation: runx var(--speed) linear infinite; }
+.bottom i { animation: runx var(--speed) linear infinite reverse; }
+.right i { animation: runy var(--speed) linear infinite; }
+.left i { animation: runy var(--speed) linear infinite reverse; }
+@keyframes runx { to { transform: translateX(50%); } }
+@keyframes runy { to { transform: translateY(50%); } }
+.line { position: absolute; inset: 0; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.38), inset 0 0 14px rgba(255,255,255,.16); }
+body[data-mode="think"] #edge, body[data-mode="work"] #edge { animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .62; } }
+body.still .side i, body.still #edge { animation: none !important; }
+body[data-mode="off"] .side i { animation-play-state: paused; }
+
+/* ---- the pointer */
+#cursor { position: fixed; left: 0; top: 0; width: 40px; height: 45px; margin: -2px 0 0 -6px; will-change: transform; opacity: 0; transition: opacity .3s; }
+#cursor[hidden] { display: none; }
+#cursor.on { opacity: 1; transition-duration: .12s; }
+#cursor svg { display: block; filter: drop-shadow(0 2px 5px rgba(20,10,30,.45)); transform-origin: 6px 3px; transition: transform .12s ease-out; }
+#cursor.press svg { transform: scale(.78); }
+.halo { position: absolute; left: -29px; top: -31px; width: 68px; height: 68px; border-radius: 50%; background: radial-gradient(circle, rgba(255,157,92,.5), rgba(240,82,143,.2) 45%, transparent 70%); }
+#tag { position: absolute; left: 33px; top: 33px; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 4px 13px 13px 13px; white-space: nowrap; color: #2b1020; background: linear-gradient(100deg, #ffe3a3, #ffb27a 55%, #ff94b8); box-shadow: 0 3px 12px rgba(20,10,30,.35); }
+#cursor.flipx #tag { left: auto; right: 24px; border-radius: 13px 4px 13px 13px; }
+#cursor.flipy #tag { top: -30px; border-radius: 13px 13px 13px 4px; }
+#cursor.flipx.flipy #tag { border-radius: 13px 13px 4px 13px; }
+#tag b { font-weight: 700; }
+#what { font-weight: 500; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+#what:empty { display: none; }
+#typing { display: none; gap: 3px; }
+#cursor.typing #typing { display: flex; }
+#typing i { width: 5px; height: 5px; border-radius: 50%; background: #2b1020; animation: dot 1s infinite; }
+#typing i:nth-child(2) { animation-delay: .15s; } #typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+#trail i { position: fixed; left: 0; top: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; pointer-events: none; }
+.ring { position: fixed; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 3px solid #ff9d5c; box-shadow: 0 0 0 1.5px rgba(255,255,255,.8), inset 0 0 12px rgba(240,82,143,.55); }

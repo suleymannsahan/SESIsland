@@ -51,7 +51,8 @@ class PsLoop extends EventEmitter {
 
   send(obj) {
     if (!this.proc) return false;
-    try { this.proc.stdin.write(JSON.stringify(obj) + '\n'); return true; } catch { return false; }
+    try { // ASCII only: Windows PowerShell reads stdin in the console's old code page
+      this.proc.stdin.write(JSON.stringify(obj).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '\n'); return true; } catch { return false; }
   }
 
   stop() {

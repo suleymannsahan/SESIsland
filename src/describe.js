@@ -33,6 +33,16 @@ function describeTool(name, input = {}) {
     case 'TaskUpdate': return 'Görev listesini güncelliyor';
     case 'AskUserQuestion': return 'Sana bir soru soruyor';
     case 'ExitPlanMode': return 'Planı onayına sunuyor';
+    case 'mcp__ada__elements': return 'Düğmelere bakıyor';
+    case 'mcp__ada__look': return 'Ekrana bakıyor';
+    case 'mcp__ada__click': return `Tıklıyor · ${clip(input.what, 40)}`;
+    case 'mcp__ada__type_text': return `Yazıyor · ${clip(input.what, 40)}`;
+    case 'mcp__ada__press_keys': return `Tuşa basıyor · ${clip(input.keys, 30)}`;
+    case 'mcp__ada__scroll': return 'Kaydırıyor';
+    case 'mcp__ada__steps': return clip((input.steps || []).map((x) => x.what || x.keys || x.do).filter(Boolean).join(' → '), 70) || 'Birkaç adım';
+    case 'mcp__ada__drag': return `Sürüklüyor · ${clip(input.what, 40)}`;
+    case 'mcp__ada__open_app': return `Açıyor · ${clip(input.name, 40)}`;
+    case 'mcp__ada__open_url': return `Açıyor · ${clip(input.url, 40)}`;
     default:
       if (name && name.startsWith('mcp__')) {
         const parts = name.split('__');

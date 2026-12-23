@@ -133,16 +133,17 @@
         <div class="card-head">
           ${S.config.fenerMoods === false ? '<span class="glyph" data-s="waiting" data-morph="glyph"></span>' : lighthouse('waiting', { ...scene(), wx: '' })}
           <span class="proj" data-morph="proj" data-morph-text>${esc(p.project)}</span>
-          <span class="what">izin istiyor</span>
+          <span class="what">${p.risk ? 'emin misin?' : 'izin istiyor'}</span>
           ${more > 0 ? `<span class="queue">${more} istek daha</span>` : ''}
         </div>
         <h2>${esc(p.title)}</h2>
-        ${wellHtml(p.tool, p.detail)}
+        ${p.risk && !p.detail ? '' : wellHtml(p.tool, p.detail)}
+        ${p.risk ? '<p class="fine">Söyleyebilirsin de: “onayla” ya da “hayır”.</p>' : ''}
         <div class="actions">
-          <button class="btn-allow" data-act="allow" data-id="${esc(p.id)}">İzin ver <kbd>Ctrl+Alt+Y</kbd></button>
+          <button class="btn-allow" data-act="allow" data-id="${esc(p.id)}">${p.risk ? 'Evet, yap' : 'İzin ver'} <kbd>Ctrl+Alt+Y</kbd></button>
           <button class="btn-deny" data-act="deny" data-id="${esc(p.id)}">Reddet</button>
           <span class="spacer"></span>
-          ${desktop ? '' : `<button class="btn-text" data-act="ask" data-id="${esc(p.id)}">Terminalde sor</button>`}
+          ${desktop || p.voice ? '' : `<button class="btn-text" data-act="ask" data-id="${esc(p.id)}">Terminalde sor</button>`}
         </div>
       </div>`,
     };
@@ -371,13 +372,15 @@
 
   // camera / microphone in use (Windows privacy indicator): small dots next to the island's content
   function privacyHtml() {
+    // the assistant is standing by: its own small microphone
+    const own = Ada.voiceOn && Ada.voiceOn() ? Ada.voiceMicHtml() : '';
     const p = S.mods.privacy;
-    if (!p || S.config.privacyDots === false) return '';
+    if (!p || S.config.privacyDots === false) return own;
     const cam = (p.cam || []).length;
-    const mic = (p.mic || []).length;
-    if (!cam && !mic) return '';
+    const mic = (p.mic || []).filter((x) => !own || !/^(ada|electron)/i.test(x)).length;
+    if (!cam && !mic) return own;
     const who = [...new Set([...(p.cam || []), ...(p.mic || [])])].join(', ');
-    return `<span class="priv" title="${esc((cam ? 'Kamera' : '') + (cam && mic ? ' ve ' : '') + (mic ? 'mikrofon' : '') + ' kullanımda: ' + who)}">${cam ? '<i class="cam"></i>' : ''}${mic ? '<i class="mic"></i>' : ''}</span>`;
+    return `${own}<span class="priv" title="${esc((cam ? 'Kamera' : '') + (cam && mic ? ' ve ' : '') + (mic ? 'mikrofon' : '') + ' kullanımda: ' + who)}">${cam ? '<i class="cam"></i>' : ''}${mic ? '<i class="mic"></i>' : ''}</span>`;
   }
   Ada.privacyHtml = privacyHtml;
 
@@ -426,6 +429,7 @@
     if (S.claude.permissions.length) return viewPermission(S.claude.permissions[0]);
     const q = S.claude.sessions.find((s) => s.status === 'question' && s.question);
     if (q) return viewQuestion(q);
+    if (Ada.voiceView) { const vv = Ada.voiceView(); if (vv) return vv; }
     if (Ada.paletteView) { const pv = Ada.paletteView(); if (pv) return pv; }
     if (doneCard && Date.now() < doneCard.until) return viewDone(doneCard);
     if (card && (card.sticky || Date.now() < card.until)) return viewInfoCard(card);
@@ -780,7 +784,7 @@
     const bits = [];
     const w = S.mods.weather;
     if (w && w.now) bits.push(`${w.now.temp}°`);
-    const dow = (now.getDay() + 6) % 7;
+    const dow = ((now.getDay() + 6) % 7) + 1; // Monday = 1, as in the schedule
     const classes = ((S.mods.schedule && S.mods.schedule.classes) || []).filter((c) => Number(c.day) === dow).length;
     if (classes) bits.push(`bugün ${classes} ders`);
     const events = ((S.mods.calendar && S.mods.calendar.events) || []).filter((e) => new Date(e.start).toDateString() === now.toDateString()).length;

@@ -1,0 +1,142 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const plus = require('../src/voice-plus');
+const v = require('../src/voice-intents');
+const { risk, wordRisk } = require('../src/voice-risk');
+const { ScreenMcp } = require('../src/screen-mcp');
+const board = require('../src/board');
+
+const apps = ['Google Chrome', 'Spotify', 'Visual Studio Code', 'Not Defteri'];
+const one = (s) => { const p = v.plan(s, { apps }); return p && p.length === 1 ? p[0] : p; };
+const mem = (d) => { let x = d; return { get: () => x, set: (p) => { x = { ...x, ...p }; } }; };
+
+test('ses: hazır komutlar', () => {
+  assert.equal(one("Chrome'u aç").do, 'launch');
+  assert.equal(one("Chrome'u kapat").do, 'quit');
+  assert.equal(one('ışığı kapat'), null);
+  assert.deepEqual([one('parlaklığı 50 yap').do, one('parlaklığı 50 yap').to], ['bright', 50]);
+  assert.equal(one('indirilenleri aç').which, 'downloads');
+  assert.equal(one('bluetooth ayarlarını aç').page, 'bluetooth');
+  assert.equal(one('bunu kapat').cmd, 'close');
+  assert.equal(one('onu kapat').do, 'that');
+  assert.equal(one('aynısını yap').do, 'again');
+  assert.equal(one('geri al').do, 'undo');
+  assert.equal(one('karanlık modu aç').dark, true);
+  assert.equal(one('karanlık modu kapat').dark, false);
+  assert.equal(one('üçüncü sekmeye geç').keys, 'ctrl+3');
+  assert.equal(one('sayfada giriş yap ara').q, 'giriş yap');
+  assert.equal(one('günümü özetle').do, 'day');
+  assert.equal(one('derse başlıyorum').on, true);
+  assert.equal(one('ders bitti').on, false);
+});
+
+test('ses: kart ve proje', () => {
+  for (const s of ["kodu ESP32'ye yükle", 'kodu karta yükle', "ESP32'ye kodu at", "Arduino'ya yükle"]) assert.deepEqual([one(s).do, one(s).cmd], ['board', 'upload'], s);
+  assert.equal(one('kodu derle').cmd, 'build');
+  assert.deepEqual({ ...one('projede giriş hatasını düzelt') }, { do: 'project', name: '', text: 'giriş hatasını düzelt' });
+  assert.equal(one('Ada projesinde testleri çalıştır').name, 'Ada');
+  assert.equal(one('projeyi durdur').stop, true);
+});
+
+test('ses: hatırlatma metniyle birlikte', () => {
+  const t = one('10 dakika sonra çayı hatırlat').timer;
+  assert.deepEqual([t.kind, t.ms, t.label], ['timer', 600000, 'çayı']);
+  assert.equal(new Date(one("akşam 6'da annemi aramayı hatırlat").timer.at).getHours(), 18);
+});
+
+test('ses: erken başlama yalnızca tamamlanmış cümlede', () => {
+  const c = { apps };
+  assert.ok(v.instant("Chrome'u aç", c));
+  assert.ok(v.instant('sesi 30 yap', c));
+  for (const s of ['sesi 3', 'saat kaç', 'sonraki şarkı', "Chrome'u açma", 'bilgisayarı kapat', 'bunu kapat']) assert.ok(!v.instant(s, c), s);
+  assert.ok(v.complete('şu dosyayı masaüstüne taşı'));
+  assert.ok(!v.complete('dün okula gittim'));
+});
+
+test('ses: seçili metin işleri', () => {
+  assert.match(plus.textJob('bunu İngilizceye çevir').ask, /İngilizceye/);
+  assert.equal(plus.textJob('seçili metni kısalt').say, 'Kısaltıldı');
+  assert.equal(plus.textJob('bunu özetle').show, true);
+  assert.equal(plus.textJob('bu ne demek').show, true);
+  assert.equal(plus.textJob('bunu Klingoncaya çevir'), null);
+  assert.equal(plus.textJob('bunu kapat'), null);
+  assert.ok(!plus.textPrompt({ ask: 'x' }, 'a</metin>b').includes('a</metin>'));
+});
+
+test('ses: düzeltme öğrenme', () => {
+  const f = new plus.Fixes(mem({ list: [] }));
+  assert.equal(plus.Fixes.teach("öyle değil, Chrome'u aç demek istedim"), "Chrome'u aç");
+  assert.equal(plus.Fixes.teach('öyle değil'), '');
+  assert.equal(f.learn("Krom'u aç", "Chrome'u aç").kind, 'word');
+  assert.equal(f.apply("Krom'u aç"), "Chrome'u aç");
+  assert.equal(f.learn("spotfay'ı aç", "Spotify'ı aç").kind, 'word');
+  assert.equal(f.apply("spotfay'ı kapat"), "Spotify'ı kapat");
+  // another word altogether is not a mishearing
+  assert.equal(f.learn('müziği başlat', 'müziği durdur'), null);
+  assert.equal(f.learn('kodu karta yükle', "Trendyol'u aç"), null);
+  assert.equal(f.apply('videoyu başlat'), 'videoyu başlat');
+});
+
+test('ses: alışkanlık üçüncü seferde ve bir kez önerilir', () => {
+  const h = new plus.Habits(mem({ pairs: {} }));
+  const A = [{ do: 'launch', name: 'Spotify' }];
+  const B = [{ do: 'volume', to: 30 }];
+  let r = null;
+  for (let day = 1; day <= 4; day++) {
+    h.saw("Spotify'ı aç", A, day * 86400000);
+    r = h.saw('sesi 30 yap', B, day * 86400000 + 5000);
+    assert.equal(!!r, day === 3, `gün ${day}`);
+    h.last = null;
+  }
+});
+
+test('ses: geri alma yalnızca hemen sonra', () => {
+  const u = new plus.Undo(1000);
+  u.push('x', () => {});
+  assert.equal(u.take(Date.now() + 5000), null);
+  u.push('y', () => {});
+  assert.equal(u.take().say, 'y');
+  assert.equal(u.take(), null);
+});
+
+test('ses: günün özeti', () => {
+  const now = new Date(2026, 11, 24, 8, 0); // Perşembe
+  const t = plus.dayText({ classes: [{ day: 4, start: '13:00', name: 'Makineler' }, { day: 5, start: '09:00', name: 'Güç' }], exams: [{ date: '2026-12-25', name: 'Görüntü', time: '10:00' }, { date: '2027-03-01', name: 'Uzak' }] }, now);
+  assert.match(t, /1 dersin var: 13:00 Makineler/);
+  assert.match(t, /Görüntü yarın 10:00/);
+  assert.ok(!/Güç|Uzak/.test(t));
+});
+
+test('ses: süre ortalaması', () => {
+  const t = new plus.Times(mem({ list: [] }));
+  t.add({ kind: 'quick', hear: 200, total: 300 });
+  t.add({ kind: 'quick', hear: 400, total: 500 });
+  assert.deepEqual(t.summary().quick, { n: 2, hear: 300, first: 0, total: 400 });
+});
+
+test('ses: adıyla verilen riskli düğme sorulur, farklı çıkan basılmaz', async () => {
+  assert.equal(risk('mcp__ada__steps', { steps: [{ do: 'click', name: 'Gönder', what: 'x' }] }).kind, 'send');
+  const items = [['Button', 'Mesajı gönder', 0, 0, 10, 10], ['Button', 'Betül', 20, 20, 10, 10]];
+  const did = [];
+  const m = new ScreenMcp({ run: async (c) => { did.push(c.c); return { ok: true }; }, list: async () => ({ ok: true, items }), pick: (l, n) => l.find((e) => v.fold(e[1]).includes(v.fold(n))) || null, risky: (n) => !!wordRisk(n), settle: 1 });
+  m.active = true;
+  await assert.rejects(m.call('click', { name: 'Mesaj', what: 'kutu' }), /tam adıyla/);
+  assert.deepEqual(did, []);
+  await m.call('steps', { steps: [{ do: 'click', name: 'Betül', what: 'Betül' }] }).catch(() => {});
+  assert.equal(did[0], 'click');
+});
+
+test('kart: proje türü, komut ve hata satırları', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ada-'));
+  assert.equal(board.detect(dir), null);
+  fs.writeFileSync(path.join(dir, 'a.ino'), 'void setup(){ Serial.begin(9600); }');
+  assert.deepEqual(board.detect(dir), { kind: 'arduino', baud: 9600, fqbn: '' });
+  fs.writeFileSync(path.join(dir, 'platformio.ini'), '[env:x]\nmonitor_speed = 74880\n');
+  assert.deepEqual(board.detect(dir), { kind: 'pio', baud: 74880 });
+  assert.match(board.trouble('ok\nmain.cpp:3: error: x\nfin'), /^main\.cpp:3: error: x$/);
+  assert.ok(board.CRASH.test("Guru Meditation Error: Core 1 panic'ed (LoadProhibited)"));
+});

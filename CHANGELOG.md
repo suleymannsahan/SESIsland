@@ -6,6 +6,26 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 
 ## [Yayınlanmamış]
 
+## [0.9.0] - 2026-12-24
+
+### Eklendi
+- **Sesli asistan (Ctrl+Alt+S):** açıkken seni dinler. Ses, uygulama, pencere, müzik, sekme, hatırlatma gibi hazır komutları anında yapar, gerisini bilgisayarındaki Claude Code'a verir. İstersen ekranı görüp fareyi ve klavyeyi kullanır.
+- **Ekran kenarında renkli ışık:** konuşurken sesine göre parlar; Ada düşünürken, çalışırken ve bitirince renk değiştirir.
+- **Ada'nın kendi imleci:** ekranı kullanırken ne yaptığı ayrı, renkli bir imleçte görünür.
+- **Seçili metinle çalışma:** "bunu İngilizceye çevir", "kısalt", "düzelt", "resmi yap", "özetle", "bu ne demek".
+- **Bağlam ve geri alma:** "bunu kapat", "onu kapat", "aynısını yap", "geri al".
+- **Yanlış duyulanı düzeltme:** "Öyle değil, Chrome'u aç demek istedim" deyince hem yapar hem öğrenir.
+- **Ders modu:** "derse başlıyorum" ve "ders bitti".
+- **Karta kod yükleme:** "kodu ESP32'ye yükle". PlatformIO ve Arduino projeleri; hata ya da açılışta çökme olursa açıklar.
+- **Projede Claude Code:** "projede şu hatayı düzelt" arka planda çalışır, bitince haber verir.
+- **Günün özeti:** "günümü özetle"; sabah selamından sonra kendiliğinden.
+- **Kısayol önerisi:** hep arka arkaya söylenen iki komutu tek söze bağlamayı teklif eder.
+- **Telefondan komut** ve canlı ekran (Tailscale üzerinden).
+- Ayarlarda asistanın ne kadar hızlı olduğunu gösteren ölçümler.
+
+### Düzeltildi
+- Sabah selamı yanlış günün ders sayısını gösteriyordu.
+
 ## [0.7.6] - 2026-11-25
 
 ### Düzeltildi

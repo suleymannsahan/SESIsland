@@ -42,6 +42,24 @@ const DEFAULTS = {
   calendarUrl: '',           // secret iCal address of a calendar (Google Calendar → Settings → Integrate)
   calendarReminder: 10,      // minutes before an event; 0 = off
   shortcuts: true,
+  voiceAura: true,           // colours round the screen while you talk to the assistant
+  voiceCursor: true,         // the assistant has a pointer of its own and leaves yours where it is
+  voiceMorning: true,        // the day on one card after the morning hello
+  voiceSuggest: true,        // offers a shortcut for commands that always go together
+  studyItems: '',            // "derse başlıyorum": one command, folder or address per line
+  studyWas: null,            // { notifications, at } while the study mode is on
+  voiceProjects: '',         // "projede …": one project per line, "ad = C:\\klasör"
+  boardDir: '',              // "kodu karta yükle": the project's folder
+  boardFqbn: 'esp32:esp32:esp32', // the board, for Arduino sketches that don't name one
+  voiceTalk: false,          // the voice assistant reads Claude's answers aloud (it can't listen meanwhile)
+  voiceAuto: false,          // Claude works without asking on the island (Claude Code's auto mode)
+  voiceRisk: true,           // …but asks once before deleting, sending, paying, turning off the computer
+  voiceScreen: false,        // Claude may see the screen and use mouse and keyboard
+  voiceName: true,           // sentences for Claude must start with "Ada" (it listens all the time)
+  voicePhone: false,         // commands from a paired phone (over Tailscale)
+  voiceMic: '',              // name of the microphone ('' = Windows' default)
+  voiceModel: 'auto',        // auto (haiku for simple things, else sonnet) | sonnet | haiku | opus | '' (Claude Code's own setting)
+  voiceSix: false,           // moved to the automatic model once
   clipboard: true,
   translateLyrics: false,
   summaryTime: '21:30',      // '' turns the daily summary off
@@ -72,6 +90,7 @@ function load(dir) {
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!raw.updateRepo) delete raw.updateRepo; // older versions saved it empty
+    if (!raw.voiceSix) { delete raw.voiceModel; raw.voiceSix = true; }
     delete raw.dragX;                           // dragging the island was taken out in 0.7.4
     // Patterns saved by an older version are dropped so new defaults take effect.
     const userPatterns = raw.patternsVersion === DEFAULTS.patternsVersion ? (raw.desktopPatterns || {}) : {};

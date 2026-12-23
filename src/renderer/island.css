@@ -1326,3 +1326,28 @@ body[data-skin="light"] input, body[data-skin="light"] textarea { color: var(--f
 .greet-pill .sep { color: var(--mist); font-style: normal; opacity: .7; }
 .greet-pill .wx-ic.sm { width: 15px; height: 15px; display: inline-block; }
 body[data-skin="light"] .tmr { background: rgba(20, 32, 48, .05); }
+
+/* =================================================================== voice assistant */
+.vmic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--deniz); }
+.vmic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.voice-pill .vtext { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-pill .vstop { margin-right: -4px; }
+.vbars { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
+.vbars i { width: 3px; height: 18%; border-radius: 2px; background: var(--deniz); transition: height .06s linear; }
+.vsay { max-height: 190px; overflow-y: auto; }
+.vmic.off { color: var(--mist); }
+.vmic.von { width: 13px; height: 13px; margin-left: 4px; }
+.vmic.von svg { width: 13px; height: 13px; }
+.voice-work .card-head .vtext { max-width: 250px; }
+.vsteps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--mist); }
+.vsteps li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vsteps li b { flex: none; width: 14px; text-align: center; color: var(--yosun); font-weight: 600; }
+.vsteps li[data-s="no"] b { color: var(--mercan); }
+.vsteps li[data-s="run"] { color: var(--foam); }
+.vsteps li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vhear { display: inline-flex; align-items: center; gap: 7px; color: var(--deniz); }
+.vq { margin: 8px 0 0; font-size: 12px; color: var(--mist); }
+.vsteps .spin { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; }
+.vsteps:empty { display: none; }
+.voice-pill .vsaid { box-sizing: border-box; width: 300px; max-width: none; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; }
+.vlive { margin: 8px 0 0; font-size: 13px; color: var(--deniz); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

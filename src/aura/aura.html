@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Ada ışığı</title>
+  <link rel="stylesheet" href="aura.css">
+</head>
+<body data-mode="off">
+  <div id="edge" aria-hidden="true">
+    <div class="side top"><div class="grow"><i></i></div></div>
+    <div class="side bottom"><div class="grow"><i></i></div></div>
+    <div class="side left"><div class="grow"><i></i></div></div>
+    <div class="side right"><div class="grow"><i></i></div></div>
+    <div class="line"></div>
+  </div>
+  <div id="trail" aria-hidden="true"></div>
+  <div id="cursor" hidden>
+    <div class="halo"></div>
+    <svg viewBox="0 0 32 36" width="40" height="45" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe3a3"/><stop offset=".45" stop-color="#ff9d5c"/><stop offset="1" stop-color="#f0528f"/></linearGradient></defs>
+      <path d="M4.6 3.2c-.5-1.3.8-2.5 2-1.9l21 10.2c1.4.7 1.2 2.7-.3 3.1l-9 2.3c-.6.2-1.1.6-1.3 1.2l-3.3 8.7c-.5 1.4-2.5 1.4-3-.1z" fill="url(#g)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    <div id="tag"><b>Ada</b><span id="what"></span><em id="typing"><i></i><i></i><i></i></em></div>
+  </div>
+  <script src="aura.js"></script>
+</body>
+</html>

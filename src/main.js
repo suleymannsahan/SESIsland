@@ -1,6 +1,6 @@
 'use strict';
 const {
-  app, BrowserWindow, ipcMain, screen, Tray, Menu, Notification, nativeImage, shell, safeStorage, globalShortcut, clipboard,
+  app, BrowserWindow, ipcMain, screen, Tray, Menu, Notification, nativeImage, shell, safeStorage, globalShortcut, clipboard, dialog,
   desktopCapturer, session, systemPreferences, net, protocol, powerMonitor,
 } = require('electron');
 const { pathToFileURL } = require('url');
@@ -35,6 +35,18 @@ const { TokenStats } = require('./tokens');
 const { Plugins } = require('./plugins');
 const { Devices } = require('./devices');
 const { Wallpaper } = require('./wallpaper');
+const { Voice, findClaude } = require('./voice');
+const voiceIntents = require('./voice-intents');
+const { ScreenMcp } = require('./screen-mcp');
+const { LiveStt } = require('./live-stt');
+const { Aura } = require('./aura');
+const plus = require('./voice-plus');
+const { TextClaude } = require('./text-claude');
+const board = require('./board');
+const { PhoneServer, tsServe, tsOff, wavOf } = require('./phone');
+const { PhonePush } = require('./phone-push');
+const { risk: riskOf, wordRisk } = require('./voice-risk');
+const { Shortcuts, Learned, isWrong } = require('./voice-memory');
 const os = require('os');
 
 // plugin files are served to the island from their own folder only (see plugins.js)
@@ -119,6 +131,17 @@ let plugins = null;
 let devices = null;
 let lastBtConnect = 0;
 let wallpaper = null;
+let voice = null;
+let voiceWin = null;        // scripts/window.ps1 and scripts/screen.ps1, running only while the assistant is on
+let voiceScreen = null;
+let voiceUia = null;
+let phone = null;           // the page for the phone, while it is turned on
+let voiceLive = null;       // the live speech-to-text connection
+let voiceMcp = null;
+let voiceTrail = [];        // what Claude did on the screen for the sentence it is working on
+let shortcuts = null;       // the user's own phrases
+let learned = null;         // how requests were done before
+let push = null;            // notifications for paired phones
 let usageHist = null;
 let privacyState = { cam: [], mic: [] };
 let launching = null;     // { name, arg, startedAt } while Spotify is being opened
@@ -758,6 +781,7 @@ function setupModules() {
   timers.on('ring', (t) => {
     const what = t.label || (t.kind === 'alarm' ? 'Alarm' : 'Süre doldu');
     send('island:event', { type: 'timer-ring', id: t.id, kind: t.kind, label: t.label, dur: t.dur, end: t.end, late: t.late, summary: what });
+    if (t.phone) phoneTell(t.phone, t.kind === 'alarm' ? 'Alarm' : 'Süre doldu', t.label || (t.kind === 'alarm' ? new Date(t.end).toTimeString().slice(0, 5) : 'Kurduğun sayaç bitti'), 'sure');
     notify(t.kind === 'alarm' ? `⏰ ${what}` : `⏱ ${what}`, t.kind === 'alarm' ? new Date(t.end).toTimeString().slice(0, 5) : 'Zamanlayıcı bitti');
     if (hidden) toggleHidden();
   });
@@ -847,6 +871,7 @@ function checkGreeting() {
   if (idle > 60) return;            // nobody at the computer yet
   config.set({ greetedDay: today });
   send('island:event', { type: 'greet', name: firstName(), hour: now.getHours() });
+  if (config.get().voiceMorning !== false && times) setTimeout(() => note({ text: 'Bugün', say: daySay(), card: true }), 7500);
 }
 
 function nowHM(d = new Date()) {
@@ -1005,7 +1030,1019 @@ function openPalette() {
   diag('palette', 'open');
 }
 
+// ================================================================= voice assistant
+let voiceVault = null;
+let claudeFirst = 0;        // when Claude first did or wrote something for this sentence
+function setupVoice() {
+  const vault = safeStorage.isEncryptionAvailable()
+    ? { encrypt: (s) => safeStorage.encryptString(s), decrypt: (b) => safeStorage.decryptString(b) }
+    : null;
+  voiceVault = vault;
+  shortcuts = new Shortcuts(new Store(app.getPath('userData'), 'voice-shortcuts', { list: [] }));
+  const plusStore = (name, d) => new Store(app.getPath('userData'), name, d);
+  times = new plus.Times(plusStore('voice-times', { list: [] }));
+  fixes = new plus.Fixes(plusStore('voice-fixes', { list: [] }));
+  habits = new plus.Habits(plusStore('voice-habits', { pairs: {} }));
+  // Ada was closed in the middle of studying: notifications come back
+  if (config.get().studyWas && Date.now() - (config.get().studyWas.at || 0) > 6 * 3600 * 1000) study(false);
+  learned = new Learned(new Store(app.getPath('userData'), 'voice-learned', { list: [] }));
+  server.risk = (tool, input) => (config.get().voiceAuto && config.get().voiceRisk ? riskOf(tool, input, (n) => (voiceMcp ? voiceMcp.nameOf(n) : '')) : null);
+  server.on('risk', (p) => { if (phoneJob) phoneTell(phoneJob, 'Ada soruyor', `${p.title} · Onaylıyor musun?`, 'soru'); });
+  voice = new Voice(app.getPath('userData'), vault, {
+    fetch: (...a) => net.fetch(...a),
+    onSession: (id) => server.voiceIds.add(id),
+    onEnd: (id) => { screenWork(false); server.endVoice(id); },
+    onIdle: (id) => { screenWork(false); server.idleVoice(id); },
+    hooked: (id) => server.sessions.has(id),
+    onNoHooks: () => { diag('voice', 'hook yok'); send('island:toast', { kind: 'error', text: 'Claude Code hook\'ları çalışmıyor: silme ve gönderme onayını Claude kendisi soracak' }); },
+    onLive: (live) => { if (!claudeFirst && (live.step || live.write)) claudeFirst = Date.now(); send('island:voice', { live }); if (phone) phone.broadcast({ t: 'live', ...live }); },
+    sttUrl: process.env.ADA_STT_URL || undefined, // a fake server for tests
+  });
+}
+
+function openVoice() {
+  if (!win || win.isDestroyed()) return;
+  if (hidden) toggleHidden();
+  if (fullscreenHidden) { fullscreenHidden = false; applyVisibility(); }
+  send('island:voice', 'toggle'); // the window never takes the focus: "this window" stays the user's
+}
+
+const FAKE_WIN = !!process.env.ADA_FAKE_WIN; // tests answer in place of the PowerShell helpers
+// A PowerShell helper that answers each numbered command with one line.
+class PsAsk {
+  constructor(script) { this.script = script; this.loop = null; this.seq = 0; this.waits = new Map(); }
+  warm() {
+    if (this.loop) return;
+    this.loop = new PsLoop(scriptsDir(), this.script);
+    this.loop.on('message', (j) => { const f = this.waits.get(j.id); if (f) { this.waits.delete(j.id); f(j); } });
+    this.loop.start();
+  }
+  ask(cmd, ms) {
+    if (process.platform !== 'win32' && !FAKE_WIN) return Promise.reject(new Error('Bu komut sadece Windows\'ta çalışır'));
+    this.warm();
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { this.waits.delete(id); reject(new Error('Windows yanıt vermedi')); }, ms);
+      this.waits.set(id, (j) => { clearTimeout(t); resolve(j); });
+      if (!this.loop.send({ id, ...cmd })) { clearTimeout(t); this.waits.delete(id); reject(new Error('Windows yardımcısı çalışmadı')); }
+    });
+  }
+  stop() { if (this.loop) this.loop.stop(); this.loop = null; this.waits.clear(); }
+}
+function warmVoice() {
+  if (process.platform !== 'win32' && !FAKE_WIN) return;
+  if (!voiceWin) voiceWin = new PsAsk('window.ps1');
+  voiceWin.warm();
+  if (!voiceScreen) voiceScreen = new PsAsk('screen.ps1');
+  if (!voiceUia) voiceUia = new PsAsk('uia.ps1');
+  voiceScreen.warm();
+  voiceUia.warm();
+}
+function coolVoice() {
+  if (voiceWin) voiceWin.stop();
+  if (voiceScreen) voiceScreen.stop();
+  if (voiceUia) voiceUia.stop();
+}
+// The buttons, boxes and links of the window in front. A program that does not answer in time gets a
+// fresh helper instead of blocking the next question.
+async function screenItems(ms = 3500) {
+  if (!voiceUia) voiceUia = new PsAsk('uia.ps1');
+  try { return await voiceUia.ask({ max: 300 }, ms); } catch (e) { voiceUia.stop(); if (process.platform === 'win32') voiceUia.warm(); throw e; }
+}
+// The list of the window in front, read while the sentence is still on its way, so Claude has it at once.
+let screenPre = null;
+function peekScreen() {
+  if (!config.get().voiceScreen || (screenPre && Date.now() - screenPre.at < 1500)) return;
+  screenPre = { at: Date.now(), list: screenItems(1500).catch(() => ({ ok: false })) };
+}
+async function screenBrief() {
+  peekScreen();
+  const p = screenPre.at > Date.now() - 4000 ? screenPre : (screenPre = null, peekScreen(), screenPre);
+  screenPre = null;
+  const r = await Promise.race([p.list, new Promise((ok) => setTimeout(() => ok({ ok: false }), 900))]);
+  const els = r.ok ? (r.items || []).slice(0, 80) : [];
+  if (els.length < 3) return '';
+  voiceMcp.els = els;
+  voiceMcp.byList = true;
+  return `[ekran] Öndeki pencere: ${JSON.stringify(String(r.title || '').slice(0, 120))}\n${els.map((e, i) => `${i + 1} ${e[0]} ${JSON.stringify(e[1])}`).join('\n')}\n[/ekran]\n`;
+}
+// ---- the light round the screen and Ada's own pointer
+let aura = null;
+let auraRest = null;
+function theAura() {
+  if (!aura) {
+    aura = new Aura({
+      home: () => (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()),
+      opts: () => { const c = config.get(); return { edge: c.voiceAura !== false, cursor: c.voiceCursor !== false, still: c.motion === false }; },
+      onShow: () => { try { if (win && !win.isDestroyed() && win.isVisible()) win.moveTop(); } catch { /* closing */ } },
+    });
+  }
+  return aura;
+}
+const LIGHTS = ['off', 'speech', 'think', 'work', 'done', 'error'];
+ipcMain.on('voice:light', (e, m) => {
+  if (!win || e.sender !== win.webContents || !m || !LIGHTS.includes(m.mode)) return;
+  // not over a game or a film
+  const away = fullscreenHidden && config.get().hideFullscreen;
+  theAura().light(away ? 'off' : m.mode, Number.isFinite(m.level) ? Math.max(0, Math.min(1, m.level)) : undefined);
+});
+function restSoon(ms) {
+  clearTimeout(auraRest);
+  auraRest = setTimeout(() => {
+    if (!aura || (voiceMcp && voiceMcp.active)) return;
+    aura.rest();
+    if (!voiceOnNow) setTimeout(() => { if (!voiceOnNow && !(voiceMcp && voiceMcp.active)) aura.close(); }, 1500);
+  }, ms);
+}
+// Every use of the mouse and keyboard goes through here: Ada's pointer glides there first, then the real
+// one does the click in a blink and goes back to where you had it (ghost).
+async function handDo(cmd, byClaude) {
+  if (!voiceScreen) voiceScreen = new PsAsk('screen.ps1');
+  const ask = (c) => voiceScreen.ask(c, 40000);
+  if (cmd.c === 'look') return aura ? aura.shielded(() => ask(cmd)) : ask(cmd);
+  if (config.get().voiceCursor === false) return ask(cmd);
+  const a = theAura();
+  const { label, ...real } = cmd;
+  if (label) a.label(label);
+  const go = { ...real, ghost: true };
+  const still = () => { if (byClaude && !(voiceMcp && voiceMcp.active)) throw new Error('Asistan durduruldu'); };
+  try {
+    if (cmd.c === 'click') { await a.move(cmd.x, cmd.y); still(); a.press(cmd.count); return await ask(go); }
+    if (cmd.c === 'scroll') { await a.move(cmd.x, cmd.y); still(); a.scroll(cmd.n > 0); return await ask(go); }
+    if (cmd.c === 'drag') { await a.move(cmd.x, cmd.y); still(); a.press(1); const [r] = await Promise.all([ask(go), a.move(cmd.x2, cmd.y2)]); return r; }
+    if (cmd.c === 'type' || byClaude) a.type();
+    return await ask(real);
+  } finally { restSoon(1400); }
+}
+async function screenDo(cmd) {
+  voiceActing = true;
+  setPointer(false);
+  try {
+    const r = await handDo(cmd);
+    if (r.ok) return r;
+    throw new Error(r.error === 'password' ? 'Bu bir şifre alanı, onu sen yaz' : /blocked/.test(r.error) ? 'Windows bu pencereye izin vermiyor' : 'Olmadı');
+  } finally { voiceActing = false; }
+}
+function startLive() {
+  stopLive();
+  const key = voice.key('live');
+  if (!key) return;
+  const l = new LiveStt(key, { url: process.env.ADA_LIVE_URL || undefined });
+  voiceLive = l;
+  l.on('text', (t) => { if (voiceLive === l) {
+      // a complete, harmless command: the island acts on it now, not after the pause
+      const now = !voiceConfirm && !server.riskNow() && voiceIntents.instant(voiceIntents.addressed(t).rest, { apps: apps.list.map((a) => a.name) });
+      send('island:voice', { hearing: t, now });
+    } });
+  l.on('state', (s) => { if (voiceLive === l && s.error) send('island:toast', { kind: 'error', text: s.error }); });
+  l.start();
+}
+function stopLive() { if (voiceLive) voiceLive.stop(); voiceLive = null; }
+
+async function voiceWinDo(cmd) {
+  if (!voiceWin) voiceWin = new PsAsk('window.ps1');
+  const j = await voiceWin.ask(cmd, 6000);
+  if (!j.ok) throw new Error(j.error === 'none' || j.error === 'gone' ? 'Öndeki pencereyi bulamadım' : 'Pencere komutu çalışmadı');
+  return j;
+}
+
+// While Claude uses the screen the island is left out of its pictures (you still see it), and lets
+// Claude's clicks through to the program underneath.
+let voiceActing = false;
+function screenWork(on) {
+  if (voiceMcp) voiceMcp.active = on;
+  if (!on) { voiceActing = false; restSoon(900); }
+  try { win.setContentProtection(!!on); } catch { /* not on this OS */ }
+}
+
+function voiceOpts(mcp) {
+  const c = config.get();
+  return { cwd: app.getPath('documents'), model: c.voiceModel === 'auto' ? 'haiku' : c.voiceModel || '', auto: !!c.voiceAuto, mcp, risk: c.voiceAuto && c.voiceRisk ? riskConfig() : '' };
+}
+
+// The hook that asks before steps that can't be taken back, only for the assistant's own Claude.
+function riskConfig() {
+  const f = path.join(app.getPath('userData'), 'voice-settings.json');
+  fs.writeFileSync(f, JSON.stringify(hooks.riskSettings(PORT)));
+  return f;
+}
+
+// Claude's access to the screen: returns the path of the --mcp-config file.
+async function screenConfig() {
+  if (!voiceMcp) {
+    const m = new ScreenMcp({
+      run: (cmd) => handDo(cmd, true),
+      list: () => screenItems(),
+      openApp: async (name) => {
+        await apps.load();
+        const hit = voiceIntents.findApp(name, apps.list.map((a) => a.name));
+        if (!hit || hit.do !== 'launch') return null;
+        return apps.launch(hit.name, shell) ? hit.name : null;
+      },
+      openUrl: (u) => shell.openExternal(u),
+      front: async () => { const w = await voiceWinDo({ c: 'get' }).catch(() => null); return w ? `${w.hwnd} ${w.title}` : ''; },
+      pick: (items, name) => bestItem(items, voiceIntents.targetForms(name)),
+      risky: (name) => !!wordRisk(name),
+      onStep: (now) => { send('island:voice', { live: { now } }); if (config.get().voiceCursor !== false) theAura().label(now); },
+      onAct: (on) => { voiceActing = on; if (on) setPointer(false); },
+      onTrail: (x) => { voiceTrail.push(x); },
+      guard: (tool, input, onClose) => server.guard(voice.proc ? voice.proc.id : 'asistan', tool, input, onClose),
+    });
+    await m.start();
+    voiceMcp = m;
+  }
+  const f = path.join(app.getPath('userData'), 'voice-mcp.json');
+  fs.writeFileSync(f, JSON.stringify(voiceMcp.config()), { mode: 0o600 });
+  return f;
+}
+
+const POWER = {
+  lock: { say: 'Kilitlendi', cmd: ['rundll32.exe', ['user32.dll,LockWorkStation']] },
+  sleep: { ask: 'Bilgisayar uykuya geçsin mi?', say: 'Uykuya geçiyor', cmd: ['rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']] },
+  shutdown: { ask: 'Bilgisayar kapansın mı? Kaydetmediklerin kaybolabilir.', say: 'Bilgisayar 20 saniye sonra kapanıyor · durdurmak için “iptal” de', cmd: ['shutdown.exe', ['/s', '/t', '20']], delay: 20000 },
+  restart: { ask: 'Bilgisayar yeniden başlasın mı? Kaydetmediklerin kaybolabilir.', say: 'Bilgisayar 20 saniye sonra yeniden başlıyor · durdurmak için “iptal” de', cmd: ['shutdown.exe', ['/r', '/t', '20']], delay: 20000 },
+};
+let shutdownUntil = 0;
+function runPower(p) {
+  if (process.platform !== 'win32') throw new Error('Bu komut sadece Windows\'ta çalışır');
+  require('child_process').execFile(p.cmd[0], p.cmd[1], { windowsHide: true }, () => {});
+  if (p.delay) shutdownUntil = Date.now() + p.delay;
+  return { say: p.say, card: !!p.delay };
+}
+
+// The element whose name fits best what was said: exact, then beginning, then a whole word inside.
+function bestItem(items, names) {
+  const fold = voiceIntents.fold;
+  const plain = (s) => fold(s).replace(/[^a-z0-9ğ]+/g, ' ').trim();
+  let best = null;
+  for (const [ni, n] of names.entries()) {
+    const want = plain(n);
+    if (!want) continue;
+    for (const e of items) {
+      const have = plain(e[1]);
+      let s = have === want ? 100 : have.startsWith(want + ' ') ? 80 : want.length >= 3 && ` ${have} `.includes(` ${want} `) ? 60 : want.length >= 4 && have.startsWith(want) ? 50 : 0;
+      if (!s) continue;
+      s -= ni * 6 + Math.min(20, (have.length - want.length) / 4) + (e[0] === 'Button' || e[0] === 'Hyperlink' || e[0] === 'MenuItem' || e[0] === 'TabItem' ? 0 : 4);
+      if (!best || s > best.s) best = { s, e };
+    }
+  }
+  return best && best.s > 25 ? best.e : null;
+}
+
+// The windows that belong to an app: by its program, or a title that ends in its name ("… - Google Chrome").
+// A page or a song that only mentions the name is not enough.
+function appWindows(items, name, names) {
+  const f = voiceIntents.fold;
+  const full = f(name);
+  const words = [...new Set([...names.map(f), ...full.split(' ')])].filter((w) => w.length >= 4 && !/^(?:google|microsoft|visual|studio|windows|desktop)$/.test(w)).map((w) => w.replace(/ /g, ''));
+  return items.filter(([, proc, title]) => {
+    const p = f(proc);
+    const t = f(title);
+    return p === full.replace(/ /g, '') || words.some((w) => p === w || p.startsWith(w + '.')) || (p !== 'explorer' && t === full) || t.endsWith(`- ${full}`);
+  });
+}
+
+// ---- what it keeps in mind while the assistant is on
+let times = null;
+let fixes = null;
+let habits = null;
+const undo = new plus.Undo();
+let lastPlan = null;        // for "aynısını yap": { plan } or { claude: text }
+let lastApp = '';           // for "onu kapat"
+let lastHeard = { text: '', at: 0 };
+let hearTook = { at: 0, ms: 0 };
+const note = (x) => send('island:voice', { note: x });
+
+let texter = null;
+const textClaude = () => { if (!texter) texter = new TextClaude(); return texter; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The selected text of the program in front, through the clipboard, which gets its old content back.
+function keepClipboard() {
+  const f = clipboard.availableFormats();
+  const was = {};
+  try {
+    if (f.some((x) => /^text\/plain/.test(x))) was.text = clipboard.readText();
+    if (f.includes('text/html')) was.html = clipboard.readHTML();
+    if (f.includes('text/rtf')) was.rtf = clipboard.readRTF();
+    if (f.some((x) => /^image\//.test(x))) was.image = clipboard.readImage();
+  } catch { /* something unusual: left as it is */ }
+  return () => { if (Object.keys(was).length) clipboard.write(was); else clipboard.clear(); if (clip) clip.last = was.text || ''; };
+}
+async function selectedText() {
+  const w = await voiceWinDo({ c: 'get' });
+  const all = await voiceWinDo({ c: 'windows' }).catch(() => ({ items: [] }));
+  const proc = ((all.items || []).find((x) => x[0] === w.hwnd) || [])[1] || '';
+  if (plus.TERMINALS.test(proc)) throw new Error('Terminalde seçili metinle çalışamıyorum');
+  const back = keepClipboard();
+  clipboard.clear();
+  await screenDo({ c: 'keys', keys: 'ctrl+c' });
+  let text = '';
+  for (let i = 0; i < 16 && !text; i++) { await sleep(50); text = clipboard.readText(); }
+  if (clip) clip.last = text;
+  if (!text.trim()) { back(); return null; }
+  return { text, hwnd: w.hwnd, back };
+}
+async function doTextJob(job) {
+  const sel = await selectedText();
+  if (!sel) throw new Error('Önce metni seç, sonra söyle');
+  try {
+    if (sel.text.length > 20000) throw new Error('Seçili metin çok uzun');
+    const out = await textClaude().ask(plus.textPrompt(job, sel.text));
+    if (!out) throw new Error('Claude boş cevap verdi');
+    if (job.show) return { say: out.replace(/\s+/g, ' '), card: true, speak: true };
+    if (clip) clip.items = [{ text: out, at: Date.now() }, ...clip.items].slice(0, 20);
+    const now = await voiceWinDo({ c: 'get' }).catch(() => ({}));
+    if (now.hwnd !== sel.hwnd) { sel.back = () => {}; clipboard.writeText(out); if (clip) clip.last = out; return { say: 'Pencere değişti, sonucu panoya koydum', card: true }; }
+    clipboard.writeText(out);
+    if (clip) clip.last = out;
+    await screenDo({ c: 'keys', keys: 'ctrl+v' });
+    await sleep(400);
+    undo.push('Eski metin geri geldi', () => screenDo({ c: 'keys', keys: 'ctrl+z' }));
+    return { say: job.say };
+  } finally { sel.back(); }
+}
+
+// "derse başlıyorum": the user's own list, a pomodoro, and quiet from Ada
+async function study(on) {
+  const c = config.get();
+  if (!on) {
+    if (c.studyWas) config.set({ notifications: c.studyWas.notifications !== false, studyWas: null });
+    if (pomo && pomo.phase !== 'idle') pomo.stop();
+    return { say: 'Ders modu kapandı, eline sağlık' };
+  }
+  if (!c.studyWas) config.set({ studyWas: { notifications: c.notifications !== false, at: Date.now() }, notifications: false });
+  const bad = [];
+  const ctx = { apps: apps.list.map((a) => a.name) };
+  for (const line of String(c.studyItems || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 12)) {
+    try {
+      if (/^https:\/\//i.test(line)) await shell.openExternal(line);
+      else if (/^[a-z]:[\\/]/i.test(line)) { if (await shell.openPath(path.normalize(line))) throw new Error('yok'); } else {
+        const p = voiceIntents.plan(line, ctx);
+        if (!p || p.some((a) => ['study', 'power', 'again'].includes(a.do))) throw new Error('anlaşılmadı');
+        for (const a of p) await VOICE_DO[a.do](a);
+      }
+    } catch { bad.push(line); }
+  }
+  if (pomo.phase === 'idle' || pomo.paused) pomo.toggle();
+  return bad.length ? { ok: false, card: true, say: `Ders modu açıldı ama şunlar açılamadı: ${bad.join(', ')}` } : { say: 'Ders modu açık · pomodoro başladı' };
+}
+
+// ---- the board
+let boardJob = null;
+async function explain(what, out) {
+  const s = await textClaude().ask(plus.textPrompt({ ask: `${what} Türkçe, en fazla üç kısa cümleyle sebebi ve ilk denenecek çözümü yaz.` }, out)).catch(() => '');
+  return s.replace(/\s+/g, ' ') || String(out).split('\n')[0].slice(0, 200);
+}
+async function boardDo(cmd) {
+  if (cmd === 'explain') {
+    const lines = serial.lines.slice(-80).map((l) => l.text).join('\n');
+    if (!lines.trim()) throw new Error('Seri portta okunacak bir şey yok · önce portu aç');
+    return { say: await explain('Bir mikrodenetleyicinin seri port çıktısı. Hata varsa açıkla, yoksa ne yaptığını söyle.', lines), card: true };
+  }
+  if (boardJob) throw new Error('Kart işi zaten sürüyor');
+  const dir = config.get().boardDir;
+  if (!dir) { openSettings('sesli'); throw new Error('Önce Ayarlar\'dan kart projesinin klasörünü seç'); }
+  const p = board.detect(dir);
+  if (!p) throw new Error('Bu klasörde PlatformIO ya da Arduino projesi yok');
+  const upload = cmd === 'upload';
+  const ports = upload ? await serial.list().catch(() => []) : [];
+  const nameOf = (x) => String((x && (x.port || x.name || x)) || '');
+  const usb = ports.filter((x) => /CP210|CH34|CH910|FTDI|USB|Arduino|ESP|Silicon/i.test(JSON.stringify(x)));
+  const port = nameOf(ports.find((x) => nameOf(x) === serial.port) || usb[0] || (ports.length === 1 ? ports[0] : ''));
+  const job = board.command(p, dir, { upload, port, fqbn: config.get().boardFqbn });
+  const wasOpen = serial.status === 'open' || serial.status === 'opening';
+  if (upload && wasOpen) serial.close();   // the port can only be used by one program
+  boardJob = board.run(job, { cwd: dir });
+  boardJob.done.then(async (r) => {
+    boardJob = null;
+    if (!r.ok) { note({ ok: false, card: true, text: upload ? 'Karta yükleme' : 'Derleme', say: await explain('Bir mikrodenetleyici projesinin derleme ya da yükleme çıktısı.', board.trouble(r.out)) }); return; }
+    if (!upload) { note({ say: 'Derleme tamam' }); return; }
+    note({ say: `Karta yüklendi${port ? ` · ${port}` : ''}` });
+    if (!port) return;
+    // look at what it says for a few seconds: does it crash at start?
+    const from = serial.seq;
+    await sleep(700);
+    serial.open(port, p.baud);
+    await sleep(8000);
+    const got = serial.lines.filter((l) => l.id > from).map((l) => l.text).join('\n');
+    if (board.CRASH.test(got)) note({ ok: false, card: true, text: 'Kart açılırken çöküyor', say: await explain('Bir mikrodenetleyicinin açılıştaki seri port çıktısı; program çöküyor.', got.slice(-5000)) });
+  }).catch((e) => { boardJob = null; note({ ok: false, card: true, say: e.message }); });
+  return { say: upload ? 'Derleyip yüklüyorum, bitince söylerim' : 'Derliyorum, bitince söylerim' };
+}
+
+// ---- Claude Code in a project of the user's, in the background; its session shows on the island as usual
+const coders = new Map();
+function projects() {
+  return String(config.get().voiceProjects || '').split(/\r?\n/).map((l) => /^\s*(.+?)\s*=\s*(.+?)\s*$/.exec(l)).filter(Boolean).map((m) => ({ name: m[1], dir: path.normalize(m[2].replace(/^"|"$/g, '')) }));
+}
+function projectDo({ name, text, stop }) {
+  if (stop) {
+    const on = [...coders.values()].filter((v) => v.proc && v.proc.turn);
+    for (const v of on) v.cancel();
+    return { say: on.length ? 'Projedeki iş durduruldu' : 'Projede çalışan bir iş yok' };
+  }
+  const list = projects();
+  if (!list.length) { openSettings('sesli'); throw new Error('Önce Ayarlar\'a projenin klasörünü ekle'); }
+  const want = voiceIntents.fold(name);
+  const hit = want ? list.find((x) => voiceIntents.fold(x.name) === want) || list.find((x) => voiceIntents.fold(x.name).includes(want)) : list[0];
+  if (!hit) throw new Error(`“${name}” adında bir proje yok · Ayarlar'dan ekleyebilirsin`);
+  let isDir = false;
+  try { isDir = fs.statSync(hit.dir).isDirectory(); } catch { /* gone */ }
+  if (!isDir) throw new Error(`${hit.name} klasörü bulunamadı`);
+  let v = coders.get(hit.dir);
+  if (!v) { v = new Voice(app.getPath('userData'), voiceVault, {}); coders.set(hit.dir, v); }
+  if (v.proc && v.proc.turn) throw new Error(`${hit.name} projesinde hâlâ önceki iş sürüyor`);
+  clearTimeout(v.bye);
+  const c = config.get();
+  v.ask(text, { cwd: hit.dir, model: ['opus', 'sonnet'].includes(c.voiceModel) ? c.voiceModel : 'sonnet', auto: !!c.voiceAuto, mcp: '', risk: '', effort: 'medium', coding: true }, '', 45 * 60 * 1000)
+    .then((r) => { if (r.cancelled) return; note({ text: hit.name, say: r.say, card: true, speak: true }); phoneTell('', `${hit.name} bitti`, r.say, 'proje'); })
+    .catch((e) => { note({ ok: false, card: true, text: hit.name, say: e.message }); phoneTell('', `${hit.name}: olmadı`, e.message, 'proje'); })
+    .finally(() => { v.bye = setTimeout(() => v.close(), 10 * 60 * 1000); });
+  return { say: `${hit.name} projesinde başladım, bitince söylerim` };
+}
+
+const daySay = () => plus.dayText({ ...schedule.get(), events: (calendar && calendar.state.events) || [], timers: timers.list(), weather: weather && weather.state });
+
+/** one command, remembered for "geri al" and "aynısını yap" */
+async function doOne(a, device) {
+  const vol = { ...sysVol.state };
+  const r = await VOICE_DO[a.do](a, device);
+  if (r.miss || r.confirm) return r;
+  if (a.do === 'volume' && vol.available) undo.push(`Ses %${vol.vol}`, () => { sysVol.set(vol.vol); if (vol.muted && !sysVol.state.muted) sysVol.toggleMute(); });
+  if (a.do === 'mute' && !!vol.muted !== !!sysVol.state.muted) undo.push(vol.muted ? 'Ses kapandı' : 'Ses açıldı', () => sysVol.toggleMute());
+  if (a.do === 'launch') { lastApp = a.name; undo.push(`${a.name} kapanıyor`, () => VOICE_DO.quit({ name: a.name, names: [a.name] })); }
+  if (a.do === 'quit') { lastApp = a.name; undo.push(`${a.name} açılıyor`, () => VOICE_DO.launch({ name: a.name })); }
+  if (a.do === 'switch' && a.app) lastApp = a.app;
+  if (a.do === 'theme') undo.push('Eski görünüm', () => VOICE_DO.theme({ dark: !a.dark }));
+  return r;
+}
+
+let voiceConfirm = null;    // { run } waiting for "Evet"
+const askFirst = (question, run) => { voiceConfirm = { run }; return { confirm: question }; };
+const mustOk = (r) => { if (r && r.ok === false) throw new Error(r.error); };
+
+// One action from voice-intents.js -> { say, speak?, confirm? }; throws with a message to show.
+const VOICE_DO = {
+  volume: ({ to, by }) => {
+    if (!sysVol.state.available) throw new Error('Bilgisayar sesine ulaşamadım');
+    if (sysVol.state.muted && (to > 0 || by > 0)) sysVol.toggleMute();
+    if (to != null) sysVol.set(to); else sysVol.step(by);
+    return { say: `Ses %${sysVol.state.vol}` };
+  },
+  mute: ({ on }) => {
+    if (!sysVol.state.available) throw new Error('Bilgisayar sesine ulaşamadım');
+    if (!!sysVol.state.muted !== on) sysVol.toggleMute();
+    return { say: on ? 'Ses kapandı' : 'Ses açıldı' };
+  },
+  media: async ({ cmd }) => {
+    if (cmd === 'next' || cmd === 'prev') { mustOk(await transport(cmd)); return { say: cmd === 'next' ? 'Sonraki şarkı' : 'Önceki şarkı' }; }
+    const sp = !!(spotify && spotify.status().connected && spotify.state && spotify.state.isPlaying);
+    const m = media && media.active();
+    const playing = sp || !!(m && m.status === 'playing');
+    if (playing === (cmd === 'play')) return { say: playing ? 'Zaten çalıyor' : 'Zaten duruyor' };
+    mustOk(await transport('toggle'));
+    return { say: cmd === 'play' ? 'Çalıyor' : 'Duraklatıldı' };
+  },
+  song: async ({ q }) => {
+    if (!spotify.status().connected) throw new Error('Şarkı çalmak için Ayarlar\'dan Spotify\'ı bağla');
+    const r = await spotify.search(q);
+    const t = ((r && (r.tracks || r)) || [])[0];
+    if (!t) throw new Error(`“${q}” bulunamadı`);
+    mustOk(await musicDo('playTrack', { uri: t.uri, albumUri: t.albumUri || '' }));
+    return { say: `${t.name}${t.artists ? ' · ' + t.artists : ''}` };
+  },
+  launch: ({ name }) => { if (!apps.launch(name, shell)) throw new Error(`${name} açılamadı`); return { say: `${name} açılıyor` }; },
+  url: ({ url, name }) => { shell.openExternal(url); return { say: `${name} açılıyor` }; },
+  day: () => ({ say: daySay(), card: true, speak: true }),
+  study: ({ on }) => study(on),
+  text: ({ job }) => doTextJob(job),
+  board: ({ cmd }) => boardDo(cmd),
+  project: (a) => projectDo(a),
+  inpage: async ({ q }) => { await screenDo({ c: 'keys', keys: 'ctrl+f' }); await sleep(250); await screenDo({ c: 'type', text: q }); return { say: `Sayfada: ${q}` }; },
+  theme: ({ dark }) => {
+    if (process.platform !== 'win32') throw new Error('Bu komut sadece Windows\'ta çalışır');
+    for (const k of ['AppsUseLightTheme', 'SystemUsesLightTheme']) require('child_process').execFile('reg.exe', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', k, '/t', 'REG_DWORD', '/d', dark ? '0' : '1', '/f'], { windowsHide: true }, () => {});
+    return { say: dark ? 'Karanlık mod' : 'Aydınlık mod' };
+  },
+  that: async ({ cmd }) => {
+    if (!lastApp) throw new Error('Hangisini kastettiğini bilmiyorum, adını söyle');
+    return cmd === 'quit' ? doOne({ do: 'quit', name: lastApp, names: [lastApp] }) : doOne({ do: 'launch', name: lastApp });
+  },
+  undo: async () => {
+    const x = undo.take();
+    if (x) { await x.run(); return { say: `Geri alındı · ${x.say}` }; }
+    await screenDo({ c: 'keys', keys: 'ctrl+z' });
+    return { say: 'Geri alındı' };
+  },
+  again: async (a, device) => {
+    if (!lastPlan) throw new Error('Tekrarlayacak bir şey yok');
+    if (lastPlan.claude) return { claude: lastPlan.claude };
+    const said = [];
+    for (const x of lastPlan.plan) { const r = await doOne(x, device); if (r.confirm || r.miss) return r; said.push(r.say); }
+    return { say: said.join(' · ') };
+  },
+  folder: async ({ which, say }) => {
+    if (which === 'trash') { require('child_process').execFile('explorer.exe', ['shell:RecycleBinFolder'], () => {}); return { say }; } const e = await shell.openPath(app.getPath(which)); if (e) throw new Error('Klasör açılamadı'); return { say }; },
+  page: ({ page, say }) => { shell.openExternal(`ms-settings:${page}`); return { say }; },
+  find: ({ q }) => { shell.openExternal(`search-ms:displayname=${encodeURIComponent(q)}&query=${encodeURIComponent(q)}&crumb=location:${encodeURIComponent(app.getPath('home'))}`); return { say: `Dosyalarda aranıyor: ${q}` }; },
+  bright: async ({ to, by }, _d, quiet) => {
+    if (!voiceWin) voiceWin = new PsAsk('window.ps1');
+    const r = await voiceWin.ask({ c: 'bright', ...(to != null ? { to } : { by }) }, 6000);
+    if (!r.ok) throw new Error('Bu ekranın parlaklığı buradan değişmiyor');
+    if (!quiet && Number.isFinite(r.was)) undo.push(`Parlaklık %${r.was}`, () => VOICE_DO.bright({ to: r.was }, '', true));
+    return { say: `Parlaklık %${r.v}` };
+  },
+  quit: async ({ name, names }) => {
+    const r = await voiceWinDo({ c: 'windows' });
+    const hits = appWindows(r.items || [], name, names);
+    if (!hits.length) return { say: `${name} zaten açık değil` };
+    const run = async () => { for (const x of hits) await voiceWinDo({ c: 'close', hwnd: x[0] }); return { say: `${name} kapanıyor` }; };
+    return config.get().voiceAuto ? run() : askFirst(`${name} kapansın mı?`, run);
+  },
+  web: ({ q }) => { CALLS.palette.web(q); return { say: `Aranıyor: ${q}` }; },
+  note: ({ text }) => { CALLS.palette.note(text); return { say: 'Nota eklendi' }; },
+  timer: ({ timer }, from) => {
+    const made = timers.add({ ...timer, phone: from });
+    if (made && made.id) undo.push('Sayaç silindi', () => timers.remove(made.id));
+    const T = require('./renderer/timeparse');
+    return { say: timer.kind === 'alarm' ? `Alarm kuruldu · ${new Date(timer.at).toTimeString().slice(0, 5)}${new Date(timer.at).getDate() !== new Date().getDate() ? ' (yarın)' : ''}${timer.label ? ` · ${timer.label}` : ''}` : `${T.human(timer.ms)} sayaç başladı${timer.label ? ` · ${timer.label}` : ''}` };
+  },
+  pomodoro: ({ cmd }) => {
+    if (cmd === 'stop') { pomo.stop(); return { say: 'Pomodoro bitti' }; }
+    const running = pomo.phase !== 'idle' && !pomo.paused;
+    if (cmd === 'pause') { if (running) pomo.toggle(); return { say: running ? 'Pomodoro duraklatıldı' : 'Pomodoro çalışmıyor' }; }
+    if (!running) pomo.toggle();
+    return { say: 'Pomodoro başladı' };
+  },
+  keys: async ({ keys, say }) => { await screenDo({ c: 'keys', keys }); return { say }; },
+  type: async ({ text }) => { await screenDo({ c: 'type', text }); return { say: 'Yazıldı' }; },
+  press: async ({ names, name, button, count }) => {
+    // the list that was read while you were still speaking, if it is fresh
+    const pre = screenPre && Date.now() - screenPre.at < 1500 ? await screenPre.list : null;
+    let e = pre && pre.ok ? bestItem(pre.items || [], names) : null;
+    if (!e) { const r = await screenItems(); e = r.ok ? bestItem(r.items || [], names) : null; }
+    if (!e) return { miss: true };   // not in the list: Claude looks for it with its own eyes
+    await screenDo({ c: 'click', x: Math.round(e[2] + e[4] / 2), y: Math.round(e[3] + e[5] / 2), button, count, label: String(e[1] || name) });
+    return { say: `Tıklandı · ${String(e[1] || name).slice(0, 40)}` };
+  },
+  switch: async ({ names, app: name }) => {
+    const r = await voiceWinDo({ c: 'windows' });
+    const words = names.map((n) => voiceIntents.fold(n)).filter((n) => n.length >= 2);
+    const hit = words.map((w) => (r.items || []).find((x) => voiceIntents.fold(x[1]).includes(w.replace(/ /g, '')) || voiceIntents.fold(x[2]).includes(w))).find(Boolean);
+    if (hit) { await voiceWinDo({ c: 'front', hwnd: hit[0] }); return { say: String(hit[2]).slice(0, 50) }; }
+    if (name) return VOICE_DO.launch({ name });
+    return { miss: true };
+  },
+  window: async ({ cmd }) => {
+    if (cmd === 'desktop' || cmd === 'screenshot') { await voiceWinDo({ c: cmd }); return { say: cmd === 'desktop' ? 'Masaüstü' : 'Ekran görüntüsü alındı' }; }
+    // the window that is in front now; a click on the island must not change which one is meant
+    const w = await voiceWinDo({ c: 'get' });
+    // closing only asks the program to close, so it can still offer to save
+    if (cmd === 'close' && config.get().voiceAuto) { await voiceWinDo({ c: 'close', hwnd: w.hwnd }); return { say: 'Pencere kapanıyor' }; }
+    if (cmd === 'close') return askFirst(`“${(w.title || 'Bu pencere').slice(0, 80)}” kapansın mı?`, async () => { await voiceWinDo({ c: 'close', hwnd: w.hwnd }); return { say: 'Pencere kapanıyor' }; });
+    await voiceWinDo({ c: cmd, hwnd: w.hwnd });
+    undo.push('Pencere eski hâlinde', () => voiceWinDo({ c: 'restore', hwnd: w.hwnd }));
+    return { say: { minimize: 'Küçültüldü', maximize: 'Büyütüldü', left: 'Sola alındı', right: 'Sağa alındı' }[cmd] };
+  },
+  power: ({ cmd }) => { const p = POWER[cmd]; return p.ask && (!config.get().voiceAuto || config.get().voiceRisk) ? askFirst(p.ask, () => runPower(p)) : runPower(p); },
+  ask: ({ what }) => {
+    const now = new Date();
+    if (what === 'time') return { say: `Saat ${now.toTimeString().slice(0, 5)}`, speak: true };
+    if (what === 'date') return { say: `Bugün ${now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })}`, speak: true };
+    if (what === 'weather') {
+      const w = weather.state;
+      if (!w || !w.now) throw new Error('Hava durumu için Ayarlar\'dan şehrini seç');
+      return { say: `${w.now.text}, ${w.now.temp} derece, hissedilen ${w.now.feels}.`, speak: true };
+    }
+    const dow = ((now.getDay() + 6) % 7) + 1;
+    const list = (schedule.get().classes || []).filter((c) => Number(c.day) === dow).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    return { say: list.length ? `Bugün ${list.length} dersin var: ${list.map((c) => `${c.start} ${c.name}`).join(', ')}.` : 'Bugün ders görünmüyor.', speak: true };
+  },
+};
+
+// what was heard last and what came of it, for Settings; kept in memory only
+let voiceHeard = [];
+const heard = (text, what) => { voiceHeard = [{ at: Date.now(), text: String(text).slice(0, 300), what: String(what || '').slice(0, 160) }, ...voiceHeard].slice(0, 15); };
+
+let voiceOnNow = false;
+let voiceEpoch = 0;         // raised when the assistant is turned off: what is on its way is dropped
+let followUntil = 0;        // right after an answer the name is not needed
+// The assistant hears everything said in the room. Quick commands are clear by themselves; what goes
+// to Claude, and closing things, needs the name - or a talk that is going on.
+// direct: said on purpose (a tap on the phone); open: the name is not needed, but chat is still left out
+// device: the phone it came from
+async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
+  const { named: byName, rest } = voiceIntents.addressed(said0);
+  const named = byName || !!direct;
+  let text = fixes.apply(rest || said0);
+  const ctx = { apps: apps.list.map((a) => a.name) };
+  // a step that can't be taken back is waiting. A lone "evet" in the room is not enough for it.
+  const asked = server.riskNow();
+  if (asked) {
+    const yes = voiceIntents.yesNo(said0);
+    if (soon) return { text, wait: true };
+    if (yes === false && !voiceIntents.isStop(said0)) { server.decide(asked.id, 'deny'); return { text, say: 'Tamam, o adımı yapmıyorum' }; }
+    if (yes && (named || /^onayl/.test(voiceIntents.fold(text)))) { server.decide(asked.id, 'allow'); return { text, say: 'Onaylandı' }; }
+  }
+  // the first short pause: only what is complete and harmless; everything else waits for the end
+  if (soon) {
+    const quick = voiceConfirm ? null : voiceIntents.plan(text, { apps: apps.list.map((a) => a.name) });
+    // an order for Claude that already ends in its verb starts now too
+    const order = !quick && !voiceConfirm && !asked && (named || open || !config.get().voiceName || Date.now() < followUntil) && voiceIntents.complete(text);
+    if (!(busy && voiceIntents.isStop(said0)) && !voiceIntents.early(quick) && !order) return { text, wait: true };
+    if (quick && quick.some((a) => a.do === 'quit') && !(named || open || !config.get().voiceName || Date.now() < followUntil)) return { text, wait: true };
+  }
+  if (voiceConfirm) {
+    const yes = voiceIntents.yesNo(said0);
+    if (yes !== null) { const c = voiceConfirm; voiceConfirm = null; return yes ? { text, ...(await c.run()) } : { text, say: 'Vazgeçtim' }; }
+  }
+  if (voiceIntents.isOff(said0)) return { text, off: true };
+  if (voiceIntents.isStop(said0)) {
+    if (Date.now() < shutdownUntil && process.platform === 'win32') {
+      shutdownUntil = 0;
+      require('child_process').execFile('shutdown.exe', ['/a'], { windowsHide: true }, () => {});
+      return { text, stop: busy, say: 'Kapatma iptal edildi' };
+    }
+    if (busy) return { text, stop: true };
+  }
+  if (soon && (shortcuts.match(text) || Shortcuts.teach(text, ctx))) return { text, wait: true };
+  if (voiceIntents.isRestart(said0)) { setTimeout(restartAda, 900); return { text, say: 'Yeniden başlıyorum' }; }
+  const meant = plus.Fixes.teach(text);
+  if (meant) {
+    if (soon) return { text, wait: true };
+    const heardAs = Date.now() - lastHeard.at < 90 * 1000 ? lastHeard.text : '';
+    learned.undo();
+    if (heardAs) fixes.learn(heardAs, meant);
+    text = meant;                      // and do what was meant right away
+  } else if (!soon || voiceIntents.plan(text, ctx)) lastHeard = { text, at: Date.now() };
+  if (isWrong(text) && learned.undo()) return { text, say: 'Unuttum. Nasıl istediğini bir daha söyle.' };
+  const lesson = Shortcuts.teach(text, ctx, named);
+  if (lesson) {
+    const k = shortcuts.save(lesson.name, lesson.steps);
+    shortcutsChanged();
+    return { text, say: `Öğrendim · “${k.name}” deyince: ${k.steps.join(', ')}`, card: true };
+  }
+  const gone = Shortcuts.forget(text);
+  if (gone) { const ok = shortcuts.remove(gone); shortcutsChanged(); return { text, say: ok ? `“${gone}” silindi` : `“${gone}” adında bir kısayol yok` }; }
+  const mine = named || open || !config.get().voiceName || Date.now() < followUntil;
+  if (named && !rest) { followUntil = Date.now() + 30000; return { text, say: 'Efendim?', speak: true }; }
+  voiceConfirm = null;
+  const own = shortcuts.match(text);
+  if (own) { diag('voice', 'kısayol'); return runShortcut(own, text, ctx, device); }
+  const plan = voiceIntents.plan(text, ctx);
+  if (!mine && (!plan || plan.some((a) => a.do === 'power' || a.do === 'quit' || (a.do === 'window' && a.cmd === 'close')))) return { text, unnamed: true };
+  const toClaude = () => {
+    if (named || Date.now() < followUntil) return { text, claude: true };
+    const f = voiceIntents.forMe(text);
+    return f === 'no' ? { text, ignored: true } : { text, claude: true, maybe: f === 'maybe' };
+  };
+  if (!plan) {
+    const to = toClaude();
+    // done the same way twice already: repeat it without waiting for Claude
+    const steps = to.claude && !busy && config.get().voiceAuto && config.get().voiceScreen ? learned.ready(text) : null;
+    if (steps) {
+      try { await replay(steps); diag('voice', 'öğrenilmiş'); return { text, say: 'Öğrendiğim gibi yaptım · yanlışsa “öyle değil” de' }; } catch (e) { diag('voice', `öğrenilmiş olmadı: ${e.message}`); }
+    }
+    return to;
+  }
+  diag('voice', plan.map((a) => a.do).join('+'));
+  const said = [];
+  let speak = false;
+  let card = false;
+  let ok = true;
+  for (const a of plan) {
+    const r = await doOne(a, device);
+    if (r.miss) return { text, claude: true, maybe: !named };
+    if (r.claude) return { text: r.claude, claude: true };
+    card = card || !!r.card;
+    if (r.ok === false) ok = false;
+    // a question stops the rest of a longer sentence
+    if (r.confirm) return { text, ...r };
+    said.push(r.say);
+    speak = speak || !!r.speak;
+  }
+  if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask'].includes(a.do))) lastPlan = { plan };
+  const h = config.get().voiceSuggest !== false && !busy ? habits.saw(text, plan) : null;
+  if (h) setTimeout(() => suggest(h), 3500);
+  return { text, say: said.join(' · '), speak, card, ok };
+}
+// the same two commands together for the third time: one word for both?
+function suggest(h) {
+  if (voiceConfirm || (voice.proc && voice.proc.turn)) return;
+  const have = shortcuts.list().map((x) => voiceIntents.fold(x.name));
+  const name = ['Her zamanki', 'Her zamanki iki', 'Her zamanki üç'].find((x) => !have.includes(voiceIntents.fold(x)));
+  if (!name) return;
+  note(askFirst(`Hep birlikte yapıyorsun: ${h.steps.join(', ')}. “${name}” deyince ikisini de yapayım mı?`, () => { shortcuts.save(name, h.steps); shortcutsChanged(); return { say: `Tamam · “${name}” de, yeter`, card: true }; }));
+}
+
+// ---- the user's own phrases
+// Commands Ada understands run right away, in order. From the first one that needs Claude on, the rest
+// goes to Claude together, so the order stays right.
+async function runShortcut(own, text, ctx, device) {
+  const said = [];
+  for (const [i, step] of own.steps.entries()) {
+    const plan = voiceIntents.plan(step, ctx);
+    let miss = !plan;
+    for (const a of plan || []) {
+      const r = await doOne(a, device);
+      if (r.confirm) return { text, ...r };
+      if (r.miss) { miss = true; break; }
+      said.push(r.say);
+    }
+    if (!miss) continue;
+    const rest = own.steps.slice(i);
+    return { text: rest.length === 1 ? rest[0] : `Şunları sırayla yap: ${rest.map((s, k) => `${k + 1}) ${s}`).join(' ')}`, claude: true };
+  }
+  return { text, say: `${own.name} · ${said.join(' · ')}` };
+}
+function shortcutsChanged() { if (phone) phone.broadcast({ t: 'macros', list: shortcuts.list().map((x) => x.name) }); }
+
+// ---- repeating what was learned. Every step is checked; anything unexpected ends it and Claude takes over.
+async function replay(steps) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const front = () => voiceWinDo({ c: 'get' }).then((w) => w.hwnd, () => '');
+  let before = null;        // set after something was opened: the window that was in front until then
+  for (const s of steps) {
+    if (s.do === 'launch' || s.do === 'url') {
+      before = await front();
+      if (s.do === 'launch') VOICE_DO.launch({ name: s.name }); else await shell.openExternal(s.url);
+      continue;
+    }
+    // keys may only go to the window that was just opened
+    if (before !== null && s.do === 'keys') {
+      const until = Date.now() + 8000;
+      let now = '';
+      while (Date.now() < until) { await wait(250); now = await front(); if (now && now !== before) break; }
+      if (!now || now === before) throw new Error('pencere gelmedi');
+      await wait(700);
+    }
+    if (s.do === 'keys') await screenDo({ c: 'keys', keys: s.keys });
+    if (s.do === 'press') {
+      const until = Date.now() + (before === null ? 2500 : 9000);
+      const want = voiceIntents.fold(s.name);
+      let e = null;
+      while (!e && Date.now() < until) {
+        const r = await screenItems().catch(() => ({ ok: false }));
+        e = r.ok ? (r.items || []).find((x) => voiceIntents.fold(x[1]) === want) : null;
+        if (!e) await wait(300);
+      }
+      if (!e) throw new Error(`“${s.name}” görünmüyor`);
+      await screenDo({ c: 'click', x: Math.round(e[2] + e[4] / 2), y: Math.round(e[3] + e[5] / 2), button: s.button || 'left', count: s.count || 1, label: s.name });
+    }
+    before = null;
+    await wait(250);
+  }
+}
+
+// ---- Ada itself: starting again, and noticing that its program file was replaced meanwhile
+function restartAda() {
+  if (updateReady && fs.existsSync(updateReady.file)) { installingNow = true; config.set({ voiceResume: voiceOnNow ? Date.now() : 0 }); runInstaller(updateReady.file, true); app.quit(); return; }
+  config.set({ voiceResume: voiceOnNow ? Date.now() : 0 });
+  app.relaunch();
+  app.quit();
+}
+// Electron's own fs shows an .asar as a folder; the original one sees the file
+const buildMark = () => { try { const st = require('original-fs').statSync(path.join(process.resourcesPath, 'app.asar')); return `${st.size}:${st.mtimeMs}`; } catch { return ''; } };
+const builtAs = buildMark();
+let freshTold = false;
+const isFresh = () => (updateReady ? updateReady.version : builtAs && buildMark() && buildMark() !== builtAs ? 'yeni dosya' : '');
+function lookFresh() {
+  const v = isFresh();
+  if (!v || freshTold) return;
+  freshTold = true;
+  if (phone) phone.broadcast({ t: 'fresh' });
+  if (!updateReady) send('island:toast', { kind: 'info', text: 'Ada\'nın yeni sürümü hazır · “kendini yeniden başlat” de' });
+}
+setInterval(lookFresh, 30000);
+
+// ================================================================= the phone
+const PHONE_PORT = 47822;
+let phoneIdle = null;
+function phoneReady() {
+  warmVoice();
+  apps.load().catch(() => {});
+  clearTimeout(phoneIdle);
+  phoneIdle = setTimeout(() => { if (!voiceOnNow && !(voice.proc && voice.proc.turn)) { voice.close(); coolVoice(); } }, 10 * 60 * 1000);
+}
+
+// What was asked from each phone lately. A phone in a pocket loses its connection, so the answer is kept
+// here and shown when the page opens again.
+const phoneJobs = [];       // { n, device, text, say?, ok, at }
+let phoneSeq = 0;
+let phoneJob = '';          // the phone Claude is working for now
+const mates = (device) => (phone ? [...phone.clients].filter((c) => c.device === device) : []);
+/** A notification, unless that phone is looking at the page right now. */
+function phoneTell(device, title, body, tag) {
+  if (!push || (device && mates(device).some((c) => c.front))) return;
+  push.notify(device ? [device] : null, title, body, tag).catch((e) => diag('bildirim', e.message));
+}
+
+async function phoneCommand(ws, text, how) {
+  const job = { n: `${Date.now().toString(36)}${++phoneSeq}`, device: ws.device, text, at: Date.now() };
+  // to every open page of this phone: it may have reconnected while the work went on
+  const out = (m) => { for (const c of mates(ws.device)) phone.send(c, m.t === 'heard' || m.t === 'say' || m.t === 'confirm' ? { ...m, n: job.n } : m); if (m.t === 'say') Object.assign(job, { say: m.say, ok: m.ok !== false }); };
+  const working = () => !!(voice.proc && voice.proc.turn);
+  phoneReady();
+  let shown = false;
+  const show = () => { if (!shown) { shown = true; phoneJobs.push(job); if (phoneJobs.length > 20) phoneJobs.shift(); out({ t: 'heard', text }); } };
+  try {
+    const r = await voiceHandle(text, { busy: working(), device: ws.device, ...how });
+    if (r.ignored) { heard(text, 'telefondan · sohbet gibi, geçtim'); out({ t: 'nothing', text: 'Komut gibi değildi, geçtim' }); return; }
+    show();
+    heard(text, `telefondan · ${r.claude ? 'Claude\'a gönderildi' : r.say || r.confirm || 'tamam'}`);
+    if (r.off) { if (voiceOnNow) send('island:voice', 'toggle'); out({ t: 'say', say: 'Bilgisayardaki dinleme kapandı' }); return; }
+    if (r.stop) { CALLS.voice.cancel(); out({ t: 'say', say: r.say || 'Durdurdum' }); return; }
+    if (r.confirm) { out({ t: 'confirm', question: r.confirm }); return; }
+    if (!r.claude) { out({ t: 'say', say: r.say || 'Tamam' }); return; }
+    if (working()) { out({ t: 'say', ok: false, say: 'Claude başka bir iş yapıyor. Bitmesini bekle ya da Durdur\'a bas.' }); return; }
+    send('island:voice', { remote: text });
+    let c;
+    phoneJob = ws.device;
+    try { c = await CALLS.voice.claude({ text: r.text, maybe: !!r.maybe, quiet: true }); } catch (e) { send('island:voice', { remoteEnd: { ok: false, say: e.message } }); phoneTell(ws.device, 'Olmadı', e.message, 'is'); throw e; } finally { phoneJob = ''; }
+    if (!c.cancelled) phoneTell(ws.device, 'İş bitti', c.say, 'is');
+    send('island:voice', { remoteEnd: c.cancelled ? {} : { say: c.say } });
+    out({ t: 'say', say: c.cancelled ? 'Durduruldu' : c.say });
+  } catch (e) { show(); out({ t: 'say', ok: false, say: e.message }); }
+}
+
+function phonePerms(state) {
+  if (phone) phone.broadcast({ t: 'perms', list: (state || server.snapshot()).permissions.filter((p) => p.voice).map((p) => ({ id: p.id, title: p.title, risk: !!p.risk, detail: String(p.detail || '').slice(0, 600) })) });
+}
+
+// ---- the live picture of the screen, for phones that are looking right now
+let phoneScreen = 0;        // which monitor
+let phoneFrame = null;      // the latest picture, for a phone that joins
+let phoneViewing = '';
+let screenLocked = false;
+let phoneRect = null;       // the shown monitor in real pixels
+const viewers = () => (phone ? [...phone.clients].filter((c) => c.watching) : []);
+async function phoneView() {
+  let id = '';
+  let n = 0;
+  if (viewers().length) {
+    const list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+    n = list.length;
+    if (phoneScreen >= n) phoneScreen = 0;
+    if (n) {
+      id = list[phoneScreen].id;
+      const all = screen.getAllDisplays();
+      const d = all.find((x) => String(x.id) === list[phoneScreen].display_id) || all[phoneScreen] || all[0];
+      phoneRect = process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+    }
+  }
+  const fast = viewers().some((c) => c.touching);
+  if (n && phone) phone.broadcast({ t: 'screens', n, at: phoneScreen, locked: screenLocked });
+  if (id + fast === phoneViewing) return;
+  phoneViewing = id + fast;
+  phoneFrame = null;
+  send('island:phone-view', id ? { id, fps: fast ? 12 : 6 } : null);
+}
+ipcMain.on('phone:frame', (e, buf) => {
+  if (!win || e.sender !== win.webContents) return;
+  if (!buf) { phoneViewing = ''; setTimeout(phoneView, 1500); return; }
+  if (buf.byteLength > 4e6) return;
+  phoneFrame = Buffer.from(buf);
+  // a slow connection skips pictures instead of falling behind
+  for (const c of viewers()) if (c.bufferedAmount < 150000) c.send(phoneFrame);
+});
+function watchLock() {
+  const set = (v) => () => { screenLocked = v; if (phone) phone.broadcast({ t: 'locked', locked: v }); };
+  try { powerMonitor.on('lock-screen', set(true)); powerMonitor.on('unlock-screen', set(false)); } catch { /* not on this OS */ }
+}
+
+// The finger on the phone is the mouse: the same helper Claude uses, but without the slow glide. Clicks
+// on the island itself reach the island.
+const TOUCH_KEYS = new Set(['enter', 'backspace', 'esc', 'tab', 'delete', 'left', 'right', 'up', 'down', 'win', 'alt+tab', 'ctrl+a', 'ctrl+c', 'ctrl+v', 'ctrl+z', 'space']);
+async function touchAsk(cmd) {
+  if (!voiceScreen) voiceScreen = new PsAsk('screen.ps1');
+  const r = await voiceScreen.ask({ ...cmd, quick: true }, 15000);
+  if (!r.ok) throw new Error(r.error === 'password' ? 'Şifre alanına buradan yazılmıyor' : /blocked/.test(r.error) ? 'Windows bu pencereye izin vermiyor' : 'Olmadı');
+}
+async function phoneTouch(ws, m) {
+  if (screenLocked) throw new Error('Bilgisayar kilitli');
+  phoneReady();
+  if (m.k === 'type') { const text = String(m.text || '').slice(0, 2000); if (text) await touchAsk({ c: 'type', text }); return; }
+  if (m.k === 'key') { if (TOUCH_KEYS.has(m.keys)) await touchAsk({ c: 'keys', keys: m.keys }); return; }
+  // a tap on a picture of the other monitor would land in the wrong place
+  if (!phoneRect || m.at !== phoneScreen) return;
+  const at = (u, v) => {
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) throw new Error('Olmadı');
+    return [phoneRect.x + Math.min(phoneRect.width - 1, Math.round(u * phoneRect.width)), phoneRect.y + Math.min(phoneRect.height - 1, Math.round(v * phoneRect.height))];
+  };
+  const [x, y] = at(m.x, m.y);
+  if (m.k === 'click') await touchAsk({ c: 'click', x, y, button: m.button === 'right' ? 'right' : 'left', count: 1 });
+  else if (m.k === 'drag') { const [x2, y2] = at(m.x2, m.y2); await touchAsk({ c: 'drag', x, y, x2, y2 }); }
+  else if (m.k === 'scroll') {
+    // several small moves while one is under way become one
+    ws.roll = { x, y, n: ((ws.roll && ws.roll.n) || 0) + Math.max(-20, Math.min(20, Math.round(Number(m.n) || 0))) };
+    if (ws.rolling) return;
+    ws.rolling = true;
+    try { while (ws.roll && ws.roll.n) { const r = ws.roll; ws.roll = null; await touchAsk({ c: 'scroll', x: r.x, y: r.y, n: Math.max(-20, Math.min(20, r.n)) }); } } finally { ws.rolling = false; ws.roll = null; }
+  }
+}
+
+function phoneClient(ws) {
+  const out = (m) => phone && phone.send(ws, m);
+  let pieces = null;
+  let bytes = 0;
+  let live = null;
+  const key = voice.key('live');
+  if (key) {
+    live = new LiveStt(key, { url: process.env.ADA_LIVE_URL || undefined });
+    live.on('text', (t) => out({ t: 'hearing', text: t }));
+    live.start();
+  }
+  ws.on('close', () => { if (live) live.stop(); phoneView(); });
+  phoneReady();
+  phonePerms();
+  out({ t: 'macros', list: shortcuts.list().map((x) => x.name) });
+  out({ t: 'push', on: !!push && push.has(ws.device) });
+  const mine = phoneJobs.filter((j) => j.device === ws.device).slice(-6);
+  if (mine.length) out({ t: 'recent', list: mine.map(({ n, text, say, ok }) => ({ n, text, say, ok })), busy: phoneJob === ws.device });
+  if (isFresh()) out({ t: 'fresh' });
+  // one after the other, so quick sentences keep their order
+  let chain = Promise.resolve();
+  ws.on('message', async (d, bin) => {
+    if (bin) {
+      if (!pieces || (bytes += d.length) > 32000 * 40) return;
+      pieces.push(d);
+      if (live) live.push(d);
+      return;
+    }
+    let m;
+    try { m = JSON.parse(String(d)); } catch { return; }
+    if (m.t === 'start') { pieces = []; bytes = 0; if (live) live.clear(); return; }
+    if (m.t === 'end' && pieces) {
+      const mine = pieces;
+      pieces = null;
+      chain = chain.then(async () => {
+        try {
+          let text = live && live.open ? await live.finalize() : '';
+          if (live) live.clear();
+          if (!text && voice.key()) text = await voice.transcribe(wavOf(mine), 'audio/wav', 'Ada, Türkçe konuşma. Chrome, Spotify, YouTube, Claude, Arduino, ESP32.');
+          if (!text && !voice.key() && !(live && live.open)) throw new Error((live && live.fatal) || 'Bilgisayarda ses tanıma anahtarı yok');
+          if (!text || voiceIntents.isGhost(text)) { out({ t: 'nothing', text: 'Anlayamadım, tekrar söyle' }); return; }
+          phoneCommand(ws, text, m.open ? { open: true } : { direct: true });
+        } catch (e) { out({ t: 'nothing', text: e.message }); }
+      });
+      return;
+    }
+    if (m.t === 'text') { const t = String(m.text || '').trim().slice(0, 2000); if (t) phoneCommand(ws, t, { direct: true }); return; }
+    if (m.t === 'stop') { CALLS.voice.cancel(); out({ t: 'nothing', text: 'Durduruldu' }); return; }
+    if (m.t === 'confirm') { CALLS.voice.confirm(m.yes === true).then((r) => out({ t: 'say', say: r.say || 'Vazgeçtim' }), (e) => out({ t: 'say', ok: false, say: e.message })); return; }
+    // only the assistant's own requests, never those of other Claude Code sessions
+    if (m.t === 'decide') { if (server.snapshot().permissions.some((p) => p.id === m.id && p.voice)) server.decide(m.id, m.ok === true ? 'allow' : 'deny'); return; }
+    if (m.t === 'watch') {
+      ws.watching = m.on === true;
+      if (ws.watching && phoneFrame) ws.send(phoneFrame);
+      phoneView();
+      return;
+    }
+    if (m.t === 'monitor') { phoneScreen++; phoneView(); return; }
+    if (m.t === 'front') { ws.front = m.on === true; return; }
+    if (m.t === 'touching') { ws.touching = m.on === true; phoneView(); return; }
+    if (m.t === 'touch') { phoneTouch(ws, m).catch((e) => out({ t: 'oops', text: e.message })); return; }
+    if (m.t === 'restart') { out({ t: 'oops', text: 'Yeniden başlıyor…' }); setTimeout(restartAda, 400); return; }
+    // the page on the home screen is a separate "browser" and has to be paired on its own
+    if (m.t === 'code') { const c = phone.newCode(); out({ t: 'code', code: `${c.slice(0, 4)}-${c.slice(4)}` }); return; }
+    if (m.t === 'push-key') { const k = push && push.keys(); out(k ? { t: 'push-key', key: k.publicKey } : { t: 'oops', text: 'Bu bilgisayarda bildirim anahtarı saklanamıyor' }); return; }
+    if (m.t === 'push-on') {
+      try { push.subscribe(ws.device, m.sub || {}); out({ t: 'push', on: true }); push.notify([ws.device], 'Ada', 'Bildirimler açık. İşin bitince buradan haber veririm.').then((n) => { if (!n) out({ t: 'oops', text: 'Bildirim gönderilemedi, sonra tekrar dene' }); }); } catch (e) { out({ t: 'oops', text: e.message }); }
+      return;
+    }
+    if (m.t === 'push-off' && push) { push.set(ws.device, null); out({ t: 'push', on: false }); }
+  });
+}
+
+// Turns the phone page on: -> { on, host } or what is still missing.
+async function phoneOn() {
+  if (!phone) {
+    const store = new Store(app.getPath('userData'), 'phones', { devices: [] });
+    const p = new PhoneServer(store);
+    push = new PhonePush(store, voiceVault);
+    p.on('open', phoneClient);
+    await p.start(PHONE_PORT);
+    phone = p;
+  }
+  // tests put their own https in front
+  const r = process.env.ADA_PHONE_HOST ? { host: process.env.ADA_PHONE_HOST } : await tsServe(phone.port);
+  if (!r.host) return { on: false, ...r };
+  phone.host = r.host;
+  config.set({ voicePhone: true });
+  return { on: true, host: r.host };
+}
+function phoneOff() {
+  if (phone) phone.stop();
+  phone = null;
+  push = null;
+  phoneView();
+  if (config.get().voicePhone && !process.env.ADA_PHONE_HOST) tsOff();
+  config.set({ voicePhone: false });
+}
+
 const SHORTCUTS = [
+  ['CommandOrControl+Alt+S', 'Sesli asistan: aç / kapat (çalışırken: durdur)', () => openVoice()],
   ['CommandOrControl+Alt+Space', 'Komut çubuğu', () => openPalette()],
   ['CommandOrControl+Alt+Enter', 'Müzik: oynat / duraklat', () => transport('toggle')],
   ['CommandOrControl+Alt+Right', 'Müzik: sonraki', () => transport('next')],
@@ -1013,8 +2050,8 @@ const SHORTCUTS = [
   ['CommandOrControl+Alt+Up', 'Bilgisayar sesi +5', () => sysVol.step(5)],
   ['CommandOrControl+Alt+Down', 'Bilgisayar sesi −5', () => sysVol.step(-5)],
   ['CommandOrControl+Alt+M', 'Bilgisayar sesini kapat / aç', () => sysVol.toggleMute()],
-  ['CommandOrControl+Alt+Y', 'Claude: izin ver', () => decideFirst('allow') || send('island:toast', { kind: 'info', text: 'Bekleyen izin yok' })],
-  ['CommandOrControl+Alt+N', 'Claude: reddet', () => decideFirst('deny') || send('island:toast', { kind: 'info', text: 'Bekleyen izin yok' })],
+  ['CommandOrControl+Alt+Y', 'Claude: izin ver', () => decideFirst('allow') || (voiceConfirm && (send('island:voice', 'yes'), true)) || send('island:toast', { kind: 'info', text: 'Bekleyen izin yok' })],
+  ['CommandOrControl+Alt+N', 'Claude: reddet', () => decideFirst('deny') || (voiceConfirm && (send('island:voice', 'no'), true)) || send('island:toast', { kind: 'info', text: 'Bekleyen izin yok' })],
   ['CommandOrControl+Alt+P', 'Pomodoro: başlat / duraklat', () => pomo.toggle()],
   ['CommandOrControl+Alt+K', 'Kronometre: başlat / duraklat', () => watch.toggle()],
   ['CommandOrControl+Alt+C', 'Ekrandan renk seç', () => pickColorToIsland()],
@@ -1056,6 +2093,7 @@ ipcMain.on('island:hold', (_e, on) => { holdPointer = !!on; });
 ipcMain.on('island:mouse', () => {});
 
 function setPointer(inside) {
+  if (voiceActing) inside = false;
   if (inside === pointerInside) return;
   pointerInside = inside;
   win.setIgnoreMouseEvents(!inside, { forward: true });
@@ -1111,7 +2149,7 @@ function startPointerWatch() {
   pointerTimer = setInterval(() => {
     if (!win || win.isDestroyed() || !win.isVisible() || !islandRect) return;
     const p = screen.getCursorScreenPoint();
-    if (holdPointer) return setPointer(true);
+    if (holdPointer && !voiceActing) return setPointer(true);
     followCursorScreen(p);
     const b = win.getBounds();
     const m = 3; // a little slack around the rounded edges
@@ -1372,6 +2410,113 @@ const CALLS = {
     lyrics: (t) => lyrics.get(cleanMediaTrack(t || {})),
   },
   picker: { color: () => pickColorToIsland() },
+  phone: {
+    status: () => ({ on: !!(phone && phone.host), host: phone ? phone.host : '', devices: phone ? phone.devices.map(({ id, name, at }) => ({ id, name, at })) : [] }),
+    on: () => phoneOn(),
+    off: () => { phoneOff(); return true; },
+    code: async () => {
+      if (!phone || !phone.host) throw new Error('Önce telefonu aç');
+      const code = phone.newCode();
+      const qr = await require('qrcode').toDataURL(`${phone.scheme}://${phone.host}/#${code}`, { margin: 1, width: 300, color: { dark: '#0f1a26', light: '#ffffff' } });
+      return { code: `${code.slice(0, 4)}-${code.slice(4)}`, qr };
+    },
+    remove: (id) => { if (phone) phone.remove(String(id)); return true; },
+  },
+  voice: {
+    status: () => ({ key: !!voice.key(), live: !!voice.key('live'), claude: !!findClaude(), hooks: hooks.isInstalled(PORT) }),
+    heard: () => voiceHeard,
+    memory: () => ({ shortcuts: shortcuts.list(), learned: learned.list().map(({ key, text, times }) => ({ key, text, times })) }),
+    speed: () => times.summary(),
+    clearSpeed: () => { times.clear(); return true; },
+    fixes: () => fixes.list(),
+    dropFix: (from) => { fixes.drop(String(from)); return true; },
+    boardInfo: () => { const d = config.get().boardDir; const p = d ? board.detect(d) : null; return { dir: d, kind: p ? p.kind : '', tool: p ? !!(p.kind === 'pio' ? board.findPio() : board.findArduino()) : false }; },
+    pickFolder: async (what) => {
+      const r = await dialog.showOpenDialog(...(settingsWin && !settingsWin.isDestroyed() ? [settingsWin] : []), { properties: ['openDirectory'], title: what === 'board' ? 'Kart projesinin klasörü' : 'Proje klasörü' });
+      if (r.canceled || !r.filePaths[0]) return '';
+      if (what === 'board') config.set({ boardDir: r.filePaths[0] });
+      return r.filePaths[0];
+    },
+    saveShortcut: ({ name, steps, was }) => { const k = shortcuts.save(name, steps); if (was && was !== k.name) shortcuts.remove(was); shortcutsChanged(); return k; },
+    dropShortcut: (name) => { shortcuts.remove(String(name)); shortcutsChanged(); return true; },
+    dropLearned: (key) => { learned.drop(String(key)); return true; },
+    setKey: (k) => voice.setKey(k),
+    setLiveKey: (k) => { voice.setKey(k, 'live'); if (voiceOnNow) startLive(); return true; },
+    ready: (on) => {
+      voiceOnNow = !!on;
+      if (!on) { setTimeout(() => { if (aura && !voiceOnNow && !(voiceMcp && voiceMcp.active)) aura.close(); }, 1500); stopLive(); voiceEpoch++; followUntil = 0; if (!phone || !phone.clients.size) { voice.close(); coolVoice(); } return true; }
+      const ok = !!(voice.key() || voice.key('live'));
+      if (!ok) voiceOnNow = false;
+      if (ok) {
+        startLive();
+        warmVoice();
+        theAura().warm();
+        apps.load().catch(() => {});
+        // Claude gets ready while you take a breath; a problem shows up with the first sentence
+        const c = config.get();
+        server.voiceAuto = !!c.voiceAuto;
+        Promise.resolve(c.voiceScreen ? screenConfig() : '').then((mcp) => voice.warm(voiceOpts(mcp))).catch(() => {});
+      }
+      return ok;
+    },
+    // soon: the first short pause of a sentence that may go on
+    hear: async ({ audio, mime, busy, soon, tail, quiet }) => {
+      const epoch = voiceEpoch;
+      const spokeAt = Date.now() - (Number(quiet) || 0);
+      // only a few spellings: commands in the hint would come back as things nobody said
+      let text = '';
+      const live = voiceLive;
+      if (live && live.open) text = await live.finalize(soon ? 500 : 900);
+      const viaLive = !!text;
+      if (!text && voice.key() && !((soon || tail) && live && live.open)) text = await voice.transcribe(audio, String(mime || ''), 'Ada, Türkçe konuşma. Chrome, Spotify, YouTube, Claude, Arduino, ESP32.', !!soon);
+      else if (!text && live && live.fatal && !voice.key()) throw new Error(live.fatal);
+            if (!soon && live) { if (text) live.consume(text); else live.clear(); }
+      hearTook = { at: spokeAt, ms: Date.now() - spokeAt };
+      if (soon && !text) return { wait: true };
+      if (epoch !== voiceEpoch) return { cancelled: true };
+      if (!busy && voiceIntents.forMe(text) !== 'no') peekScreen();
+      if (voiceIntents.isGhost(text)) { if (soon) return { wait: true }; heard(text, 'anlaşılmadı'); return { empty: true, heard: text.slice(0, 120) }; }
+      try {
+        const r = await voiceHandle(text, { busy, soon });
+        if (r.wait) return r;
+        if (r.say && !r.off && !r.stop && !r.unnamed && !r.confirm) times.add({ kind: 'quick', hear: Math.min(hearTook.ms, Date.now() - spokeAt), first: Date.now() - spokeAt, total: Date.now() - spokeAt });
+        if (soon && viaLive) live.consume(text);
+        heard(text, r.ignored ? 'bana söylenmemiş gibi, geçtim' : r.unnamed ? '“Ada” denmediği için bana söylenmedi saydım' : r.off ? 'dinleme kapatıldı' : r.stop ? 'durduruldu' : r.claude && busy ? 'sıraya alındı' : r.claude ? 'Claude\'a gönderildi' : r.confirm ? 'onay istendi' : r.say);
+        return r;
+      } catch (e) { heard(text, `olmadı: ${e.message}`); throw e; }
+    },
+    drop: () => { if (voiceLive) voiceLive.clear(); return true; },
+    // quiet: a phone asked, and hears about the end by itself
+    claude: async ({ text, maybe, quiet }) => {
+      const c = config.get();
+      server.voiceAuto = !!c.voiceAuto;
+      const mcp = c.voiceScreen ? await screenConfig() : '';
+      let brief = '';
+      if (mcp) { screenWork(true); voiceMcp.shot = null; voiceMcp.byList = false; brief = await screenBrief().catch(() => ''); }
+      const model = c.voiceModel === 'auto' ? (voiceIntents.simple(text) ? 'haiku' : 'sonnet') : '';
+      voiceTrail = [];
+      claudeFirst = 0;
+      if (!maybe) lastPlan = { claude: String(text || '') };
+      const began = Date.now() - hearTook.at < 6000 ? hearTook : { at: Date.now(), ms: 0 };
+      const word = !quiet && voiceIntents.wantsWord(text);
+      const long = voiceIntents.wantsWord(text) ? 30 * 60 * 1000 : undefined;
+      let r;
+      try { r = await voice.ask((maybe ? '[belki] ' : '') + brief + (mcp ? learned.hint(text) : '') + String(text || '').slice(0, 4000), voiceOpts(mcp), model, long); } catch (e) { if (word) phoneTell('', 'Olmadı', e.message, 'is'); throw e; }
+      if (!r.cancelled) times.add({ kind: 'claude', hear: began.ms, first: (claudeFirst || Date.now()) - began.at, total: Date.now() - began.at });
+      if (word && !r.cancelled) phoneTell('', 'İş bitti', r.say, 'is');
+      if (!r.cancelled) learned.learn(text, voiceTrail, { say: r.say, clean: (r.tools || []).every((x) => /^mcp__ada__/.test(x) || x === 'ToolSearch') });
+      if (/^\W*YOK\W*$/.test(r.say || '')) { heard(text, 'bana söylenmemiş, geçtim'); return { cancelled: true }; }
+      followUntil = Date.now() + 30000 + String(r.say || '').length * 80; // while it is read, and a while after
+      return r;
+    },
+    confirm: async (yes) => {
+      const c = voiceConfirm;
+      voiceConfirm = null;
+      if (!c || !yes) return { say: '' };
+      return c.run();
+    },
+    cancel: () => { screenWork(false); voice.cancel(); return true; },
+  },
   qr: {
     make: (text) => makeQr(text),
     copy: () => { if (!lastQr) return false; clipboard.writeImage(nativeImage.createFromDataURL(lastQr.url)); return true; },
@@ -1492,6 +2637,9 @@ ipcMain.handle('mod:call', async (_e, { mod: m, fn, arg }) => {
 });
 
 // ================================================================= ipc: settings window
+// sound of the sentence being spoken, for the live connection
+ipcMain.on('voice:pcm', (e, buf) => { if (voiceLive && win && e.sender === win.webContents && buf && buf.byteLength < 65536) voiceLive.push(Buffer.from(buf)); });
+
 ipcMain.on('app:settings', (_e, section) => openSettings(section));
 
 ipcMain.handle('settings:get', () => ({
@@ -1509,7 +2657,7 @@ const SETTABLE = {
   sound: 'bool', notifications: 'bool', desktopWatcher: 'bool', hideFullscreen: 'bool', sleepy: 'bool',
   albumColor: 'bool', glass: 'bool', visualizer: 'bool', media: 'bool', shortcuts: 'bool', clipboard: 'bool', translateLyrics: 'bool',
   weatherRest: 'bool', autoUpdate: 'bool', lowBattery: 'int', privacyDots: 'bool', deviceCards: 'bool', quickReply: 'int', calendarUrl: 'url', calendarReminder: 'int',
-  wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
+  voiceAura: 'bool', voiceCursor: 'bool', voiceMorning: 'bool', voiceSuggest: 'bool', studyItems: 'lines', voiceProjects: 'lines', boardFqbn: 'fqbn', voiceTalk: 'bool', voiceAuto: 'bool', voiceRisk: 'bool', voiceScreen: 'bool', voiceName: 'bool', voiceMic: 'label', voiceModel: ['auto', 'sonnet', 'haiku', 'opus', ''], wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
   soundPack: ['klasik', 'yumusak', 'mekanik', 'bit'],
   skin: ['slate', 'black', 'light', 'auto'], accent: ['deniz', 'gok', 'lila', 'mercan', 'fener', 'yosun', 'pembe', 'windows'],
   position: ['center', 'left', 'right'], display: 'display', scale: 'num', summaryTime: 'hm', classReminder: 'int', updateRepo: 'repo',
@@ -1528,6 +2676,9 @@ function applySettings(patch) {
     else if (t === 'repo') clean[k] = /^[\w.-]+\/[\w.-]+$/.test(v) || v === '' ? v : config.get()[k];
     else if (t === 'url') clean[k] = /^(https|webcal):\/\/\S+$/i.test(String(v).trim()) || v === '' ? String(v).trim() : config.get()[k];
     else if (t === 'name') clean[k] = String(v || '').replace(/[<>"]/g, '').trim().slice(0, 30);
+    else if (t === 'lines') clean[k] = String(v || '').slice(0, 4000);
+    else if (t === 'fqbn') clean[k] = /^[\w-]+:[\w-]+:[\w-]+(?::[\w=,.-]+)?$/.test(String(v).trim()) ? String(v).trim() : config.get()[k];
+    else if (t === 'label') clean[k] = String(v || '').slice(0, 200);
     else if (t === 'md') clean[k] = /^\d{1,2}[./-]\d{1,2}$/.test(String(v).trim()) || v === '' ? String(v).trim() : config.get()[k];
     else if (Array.isArray(t) && t.includes(v)) clean[k] = v;
   }
@@ -1573,7 +2724,7 @@ ipcMain.handle('spotify:playlists', async () => {
 });
 
 // Only these sites may be opened from Ada's pages.
-const OPENABLE = ['developer.spotify.com', 'lrclib.net', 'www.spotify.com', 'github.com', 'mymemory.translated.net', 'calendar.google.com'];
+const OPENABLE = ['developer.spotify.com', 'lrclib.net', 'www.spotify.com', 'github.com', 'mymemory.translated.net', 'calendar.google.com', 'console.groq.com', 'console.deepgram.com', 'tailscale.com', 'login.tailscale.com'];
 ipcMain.on('app:open', (_e, url) => {
   try {
     const u = new URL(url);
@@ -1599,7 +2750,7 @@ app.whenReady().then(() => {
 
   server = new HookServer(PORT);
   server.replyWindow = Number(config.get().quickReply) || 0;
-  server.on('state', (state) => { send('island:state', state); applyVisibility(); });
+  server.on('state', (state) => { phonePerms(state); send('island:state', state); applyVisibility(); });
   server.on('event', (ev) => {
     send('island:event', ev);
     if (ev.type === 'permission') notify(`${ev.project} · izin istiyor`, ev.summary, { force: true });
@@ -1637,7 +2788,13 @@ app.whenReady().then(() => {
   }
   if (cfg.desktopWatcher) startWatcher();
   setupSpotify();
+  setupVoice();
+  watchLock();
+  if (config.get().voicePhone) phoneOn().catch((e) => diag('phone', e.message));
   registerShortcuts();
+  // it was listening when it had to start again: go on listening
+  const resume = config.get().voiceResume;
+  if (resume) { config.set({ voiceResume: 0 }); if (Date.now() - resume < 5 * 60000) setTimeout(() => send('island:voice', 'toggle'), 3500); }
 });
 
 app.on('second-instance', () => {
@@ -1660,8 +2817,17 @@ app.on('before-quit', () => {
   if (spotify) { spotify.stop(); spotify.closeAuthServer(); }
   if (watcher) watcher.stop();
   if (server) server.stop();
+  if (texter) texter.stop();
+  for (const v of coders.values()) v.close();
+  if (boardJob) boardJob.stop();
   if (serial) serial.close();
   if (winctl) winctl.stopWatch();
+  if (voice) voice.close();
+  if (learned) learned.store.saveNow();
+  stopLive();
+  if (phone) phone.stop();
+  coolVoice();
+  if (voiceMcp) voiceMcp.stop();
   if (sys) sys.stop();
   if (sysVol) sysVol.stop();
   if (media) media.stop();

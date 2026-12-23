@@ -259,12 +259,227 @@
 
   // ------------------------------------------------------------ simple options
   const set = (patch) => ada.setSettings(patch);
-  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting'].forEach((k) => {
+  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
     $('opt-' + k).addEventListener('change', async (e) => {
       await set({ [k]: e.target.checked });
       if (k === 'shortcuts') refreshShortcuts();
     });
   });
+  // ------------------------------------------------------------ voice assistant
+  $('opt-voiceModel').addEventListener('change', (e) => set({ voiceModel: e.target.value }));
+  $('opt-voiceMic').addEventListener('change', (e) => set({ voiceMic: e.target.value }));
+  async function fillMics(chosen) {
+    const sel = $('opt-voiceMic');
+    const list = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'audioinput' && d.label && !['default', 'communications'].includes(d.deviceId));
+    for (const label of new Set(list.map((d) => d.label))) sel.appendChild(el('option', { value: label, text: label }));
+    if (chosen && ![...sel.options].some((o) => o.value === chosen)) sel.appendChild(el('option', { value: chosen, text: `${chosen} (takılı değil)` }));
+    sel.value = chosen || '';
+  }
+  // five seconds of live level; nothing is recorded
+  $('mic-try').addEventListener('click', async () => {
+    const label = $('opt-voiceMic').value;
+    $('mic-try').disabled = true;
+    let stream = null;
+    let ctx = null;
+    try {
+      const d = label && (await navigator.mediaDevices.enumerateDevices()).find((x) => x.kind === 'audioinput' && x.label === label);
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { autoGainControl: true, noiseSuppression: false, ...(d ? { deviceId: { exact: d.deviceId } } : {}) } });
+      const name = stream.getAudioTracks()[0].label;
+      ctx = new AudioContext();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let peak = 0;
+      msg($('mic-msg'), `Konuş… (${name})`);
+      for (const end = Date.now() + 5000; Date.now() < end;) {
+        await new Promise((r) => setTimeout(r, 50));
+        an.getFloatTimeDomainData(buf);
+        const rms = Math.sqrt(buf.reduce((a, v) => a + v * v, 0) / buf.length);
+        peak = Math.max(peak, rms);
+        $('mic-bar').style.width = `${Math.round(100 * Math.max(0, Math.min(1, (20 * Math.log10(rms + 1e-7) + 58) / 40)))}%`;
+      }
+      if (peak < 0.0012) msg($('mic-msg'), `“${name}” hiç ses vermiyor. Başka bir mikrofon seç ya da kapalı (mute) olup olmadığına bak.`, 'err');
+      else if (peak < 0.006) msg($('mic-msg'), 'Ses geliyor ama çok kısık. Windows Ayarlar → Sistem → Ses → Giriş bölümünden seviyeyi yükselt.', 'err');
+      else msg($('mic-msg'), 'Mikrofon iyi çalışıyor.', 'ok');
+    } catch (e) {
+      msg($('mic-msg'), e.name === 'NotFoundError' ? 'Mikrofon bulunamadı.' : 'Mikrofona erişilemedi. Windows Ayarlar → Gizlilik ve güvenlik → Mikrofon → masaüstü uygulamalarına izin ver.', 'err');
+    }
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    if (ctx) ctx.close().catch(() => {});
+    $('mic-bar').style.width = '0%';
+    $('mic-try').disabled = false;
+  });
+  // ------------------------------------------------------------ the phone
+  let phKey = '';
+  async function showPhone() {
+    if (document.hidden) return;
+    const r = await ada.call('phone', 'status');
+    if (!r.ok) return;
+    const st = r.result;
+    const key = JSON.stringify(st);
+    if (key === phKey) return;
+    if (phKey && st.devices.length > JSON.parse(phKey).devices.length) { $('ph-pair').hidden = true; msg($('ph-msg'), 'Telefon eşleşti', 'ok'); }
+    phKey = key;
+    $('ph-badge').textContent = st.on ? 'Açık' : 'Kapalı';
+    $('ph-badge').classList.toggle('ok', st.on);
+    $('ph-on').hidden = st.on;
+    $('ph-code').hidden = $('ph-off').hidden = !st.on;
+    $('ph-list').replaceChildren(...st.devices.map((d) => {
+      const row = el('div', { class: 'ph-dev' });
+      const b = el('button', { class: 'ghost sm', text: 'Kaldır' });
+      b.addEventListener('click', async () => { await ada.call('phone', 'remove', d.id); showPhone(); });
+      row.append(el('span', { text: `${d.name} · ${new Date(d.at).toLocaleDateString('tr-TR')}` }), b);
+      return row;
+    }));
+  }
+  let visit = '';
+  $('ph-on').addEventListener('click', async () => {
+    $('ph-on').disabled = true;
+    msg($('ph-msg'), 'Tailscale\'e bağlanıyor…');
+    const r = await ada.call('phone', 'on');
+    $('ph-on').disabled = false;
+    const x = r.ok ? r.result : { error: r.error };
+    visit = x.visit || '';
+    $('ph-visit').hidden = !visit;
+    msg($('ph-msg'), x.on ? 'Açıldı · şimdi telefonu eşleştir' : visit ? 'Tailscale bir kerelik onay istiyor. Onayla, sonra yeniden “Telefonu aç”a bas.' : x.error, x.on ? 'ok' : 'err');
+    showPhone();
+  });
+  $('ph-visit').addEventListener('click', () => ada.open(visit));
+  $('ph-off').addEventListener('click', async () => { await ada.call('phone', 'off'); $('ph-pair').hidden = true; msg($('ph-msg'), 'Kapatıldı'); showPhone(); });
+  $('ph-code').addEventListener('click', async () => {
+    const r = await ada.call('phone', 'code');
+    if (!r.ok) { msg($('ph-msg'), r.error, 'err'); return; }
+    $('ph-qr').src = r.result.qr;
+    $('ph-num').textContent = r.result.code;
+    $('ph-pair').hidden = false;
+    msg($('ph-msg'), '');
+  });
+  setInterval(showPhone, 1500);
+  showPhone();
+  // ------------------------------------------------------------ shortcuts and what was learned
+  let memKey = '';
+  let editing = '';
+  function editShortcut(k) {
+    editing = k ? k.name : '';
+    $('sc-name').value = editing;
+    $('sc-steps').value = k ? k.steps.join('\n') : '';
+    $('sc-edit').hidden = false;
+    $('sc-new').hidden = true;
+    msg($('sc-msg'), '');
+    $('sc-name').focus();
+  }
+  const closeEdit = () => { $('sc-edit').hidden = true; $('sc-new').hidden = false; };
+  async function showMemory() {
+    if (document.hidden) return;
+    const r = await ada.call('voice', 'memory');
+    if (!r.ok) return;
+    const key = JSON.stringify(r.result);
+    if (key === memKey) return;
+    memKey = key;
+    const line = (title, sub, buttons) => el('div', { class: 'mem-row' }, [el('div', {}, [el('b', { text: title }), el('span', { text: sub })]), ...buttons.map(([text, onclick]) => el('button', { class: 'ghost sm', text, 'aria-label': `${text}: ${title}`, onclick }))]);
+    $('sc-list').replaceChildren(...r.result.shortcuts.map((k) => line(`“${k.name}”`, k.steps.join(' · '), [['Düzenle', () => editShortcut(k)], ['Sil', async () => { await ada.call('voice', 'dropShortcut', k.name); showMemory(); }]])));
+    $('ln-list').replaceChildren(...(r.result.learned.length ? r.result.learned.map((x) => line(`“${x.text}”`, x.times > 1 ? 'Kendim yapabilirim' : 'Yolunu biliyorum', [['Unut', async () => { await ada.call('voice', 'dropLearned', x.key); showMemory(); }]])) : [el('p', { class: 'fine', text: 'Henüz bir şey öğrenmedim.' })]));
+  }
+  $('sc-new').addEventListener('click', () => editShortcut(null));
+  $('sc-cancel').addEventListener('click', closeEdit);
+  $('sc-save').addEventListener('click', async () => {
+    const r = await ada.call('voice', 'saveShortcut', { name: $('sc-name').value, steps: $('sc-steps').value, was: editing });
+    msg($('sc-msg'), r.ok ? `Kaydedildi · “${r.result.name}” de` : r.error, r.ok ? 'ok' : 'err');
+    if (r.ok) { closeEdit(); showMemory(); }
+  });
+  // ------------------------------------------------------------ speed, corrections, study mode, projects, board
+  const sec = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} sn`;
+  let plusKey = '';
+  async function showPlus() {
+    if (document.hidden) return;
+    const [sp, fx, bd] = await Promise.all([ada.call('voice', 'speed'), ada.call('voice', 'fixes'), ada.call('voice', 'boardInfo')]);
+    if (!sp.ok || !fx.ok || !bd.ok) return;
+    const k = JSON.stringify([sp.result, fx.result, bd.result]);
+    if (k === plusKey) return;
+    plusKey = k;
+    const { quick, claude } = sp.result;
+    const row = (title, sub, ...rest) => el('div', { class: 'mem-row' }, [el('div', {}, [el('b', { text: title }), el('span', { text: sub })]), ...rest]);
+    $('sp-list').replaceChildren(...[
+      quick.n && row(`Hazır komutlar: ${sec(quick.total)}`, `Son ${quick.n} komutun ortalaması. Bunun ${sec(quick.hear)} kadarı seni anlamak.`),
+      claude.n && row(`Claude'un yaptıkları: ${sec(claude.total)}`, `Son ${claude.n} işin ortalaması. Anlamak ${sec(claude.hear)}, ilk hareket ${sec(claude.first)}.`),
+    ].filter(Boolean));
+    if (!quick.n && !claude.n) $('sp-list').replaceChildren(el('p', { class: 'fine', text: 'Henüz ölçüm yok. Birkaç komut söyle, buraya gelsin.' }));
+    $('fx-list').replaceChildren(...(fx.result.length ? fx.result.map((x) => row(`“${x.show}” → “${x.to}”`, x.kind === 'word' ? 'Bu kelime her cümlede düzelir' : 'Bu cümle düzelir', el('button', { class: 'ghost sm', text: 'Unut', 'aria-label': `Unut: ${x.show}`, onclick: async () => { await ada.call('voice', 'dropFix', x.from); showPlus(); } }))) : [el('p', { class: 'fine', text: 'Henüz düzeltme yok.' })]));
+    const b = bd.result;
+    $('bd-dir').textContent = !b.dir ? 'Klasör seçilmedi.' : !b.kind ? `${b.dir} · bu klasörde PlatformIO ya da Arduino projesi yok` : `${b.dir} · ${b.kind === 'pio' ? 'PlatformIO' : 'Arduino'} projesi${b.tool ? '' : ' · yükleme aracı bulunamadı'}`;
+  }
+  $('sp-clear').addEventListener('click', async () => { await ada.call('voice', 'clearSpeed'); showPlus(); });
+  $('bd-pick').addEventListener('click', async () => { await ada.call('voice', 'pickFolder', 'board'); showPlus(); });
+  $('pr-pick').addEventListener('click', async () => {
+    const r = await ada.call('voice', 'pickFolder', 'project');
+    if (!r.ok || !r.result) return;
+    const t = $('opt-voiceProjects');
+    t.value = `${t.value.trim()}${t.value.trim() ? '\n' : ''}${r.result.split(/[\\/]/).filter(Boolean).pop()} = ${r.result}`;
+    set({ voiceProjects: t.value });
+  });
+  for (const k of ['studyItems', 'voiceProjects', 'boardFqbn']) $('opt-' + k).addEventListener('change', (e) => set({ [k]: e.target.value }));
+  setInterval(showPlus, 2000);
+  showPlus();
+  setInterval(showMemory, 1500);
+  showMemory();
+  let heardKey = null;
+  async function showHeard() {
+    if (document.hidden) return;
+    const r = await ada.call('voice', 'heard');
+    if (!r.ok) return;
+    const key = String(r.result.length ? r.result[0].at : 0);
+    if (key === heardKey) return;
+    heardKey = key;
+    const box = $('vo-heard');
+    box.replaceChildren(...(r.result.length ? r.result.map((h) => {
+      const row = el('div', { class: 'heard-row' });
+      row.append(el('b', { text: `“${h.text}”` }), el('span', { text: `${new Date(h.at).toTimeString().slice(0, 5)} · ${h.what}` }));
+      return row;
+    }) : [el('p', { class: 'fine', text: 'Henüz bir şey duymadım.' })]));
+  }
+  setInterval(showHeard, 1500);
+  showHeard();
+  async function voiceStatus() {
+    const r = await ada.call('voice', 'status');
+    if (!r.ok) return;
+    const st = r.result;
+    $('vl-badge').textContent = st.live ? 'Hazır' : 'Anahtar yok';
+    $('vl-badge').classList.toggle('ok', st.live);
+    $('vl-remove').hidden = !st.live;
+    $('vl-key').placeholder = st.live ? 'Kayıtlı (değiştirmek için yenisini yapıştır)' : '';
+    $('vo-badge').textContent = st.key ? 'Hazır' : 'Anahtar yok';
+    $('vo-badge').classList.toggle('ok', st.key);
+    $('vo-remove').hidden = !st.key;
+    $('vo-key').placeholder = st.key ? 'Kayıtlı (değiştirmek için yenisini yapıştır)' : 'gsk_…';
+    const warn = [];
+    if (!st.claude) warn.push('Claude Code bulunamadı: hızlı komutlar çalışır, diğer istekler çalışmaz.');
+    else if (!st.hooks) warn.push('Claude Code hook\'ları kurulu değil: asistan izin isteyemez, bu yüzden değişiklik gerektiren işleri yapamaz. Tepsi menüsünden kur.');
+    const voices = () => window.speechSynthesis.getVoices().some((v) => /^tr\b/i.test(v.lang));
+    if (!voices()) await new Promise((ok) => setTimeout(ok, 800));
+    if (!voices()) warn.push('Bilgisayarda Türkçe ses yok: cevaplar sesli okunamaz. Windows Ayarlar → Saat ve dil → Konuşma → Ses ekle.');
+    $('vo-warn').textContent = warn.join(' ');
+    $('vo-warn').hidden = !warn.length;
+  }
+  $('vo-save').addEventListener('click', async () => {
+    const k = $('vo-key').value.trim();
+    if (!k) { msg($('vo-msg'), 'Önce anahtarı yapıştır.', 'err'); return; }
+    const r = await ada.call('voice', 'setKey', k);
+    if (r.ok) $('vo-key').value = '';
+    msg($('vo-msg'), r.ok ? 'Kaydedildi · Ctrl+Alt+S ile başlat' : r.error, r.ok ? 'ok' : 'err');
+    voiceStatus();
+  });
+  $('vl-save').addEventListener('click', async () => {
+    const k = $('vl-key').value.trim();
+    if (!k) { msg($('vl-msg'), 'Önce anahtarı yapıştır.', 'err'); return; }
+    const r = await ada.call('voice', 'setLiveKey', k);
+    if (r.ok) $('vl-key').value = '';
+    msg($('vl-msg'), r.ok ? 'Kaydedildi · hemen kullanılır' : r.error, r.ok ? 'ok' : 'err');
+    voiceStatus();
+  });
+  $('vl-remove').addEventListener('click', async () => { await ada.call('voice', 'setLiveKey', ''); msg($('vl-msg'), 'Anahtar silindi'); voiceStatus(); });
+  $('vo-remove').addEventListener('click', async () => { await ada.call('voice', 'setKey', ''); msg($('vo-msg'), 'Anahtar silindi'); voiceStatus(); });
+
   document.querySelectorAll('input[name="position"]').forEach((r) => r.addEventListener('change', (e) => set({ position: e.target.value })));
   $('opt-display').addEventListener('change', (e) => set({ display: Number(e.target.value) }));
   function syncSize(v) {
@@ -425,6 +640,7 @@
 
   // ------------------------------------------------------------ pages: one section at a time
   const NAV_IC = {
+    mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>',
     palette: '<svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.7 0-1 .8-1.6 1.8-1.6h2.1a3.8 3.8 0 0 0 3.8-3.8C20.5 6.7 16.7 3.5 12 3.5z"/><circle cx="7.8" cy="11" r="1.1"/><circle cx="10.5" cy="7.4" r="1.1"/><circle cx="15" cy="7.6" r="1.1"/></svg>',
     fener: '<svg viewBox="0 0 24 24"><path d="M9 4.5l3-2 3 2M9.3 4.5h5.4v3.3H9.3zM10 7.8l-1.3 13h6.6L14 7.8M7 20.8h10M4.5 5.5l3 .7M19.5 5.5l-3 .7"/></svg>',
     claude: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M7.5 10l2.5 2-2.5 2M12.5 14.5h4"/></svg>',
@@ -513,11 +729,15 @@
     schedule = JSON.parse(JSON.stringify(s.schedule || { classes: [], exams: [] }));
     renderClasses();
     renderExams();
-    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
+    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
     document.querySelectorAll('input[name="skin"]').forEach((r) => { r.checked = r.value === (c.skin || 'slate'); });
     document.querySelectorAll('input[name="accent"]').forEach((r) => { r.checked = r.value === (c.accent || 'deniz'); });
     document.querySelectorAll('input[name="soundPack"]').forEach((r) => { r.checked = r.value === (c.soundPack || 'klasik'); });
     $('opt-userName').value = c.userName || '';
+    for (const k of ['studyItems', 'voiceProjects', 'boardFqbn']) $('opt-' + k).value = c[k] || '';
+    $('opt-voiceModel').value = c.voiceModel ?? 'auto';
+    fillMics(c.voiceMic || '');
+    voiceStatus();
     $('opt-birthday').value = c.birthday || '';
     if (c.systemAccent) document.querySelector('.sw-windows').style.background = '#' + c.systemAccent.slice(0, 6);
     syncSize(c.scale || 1);

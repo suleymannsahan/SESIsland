@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const LISTEN = [
-  'island:state', 'island:event', 'island:toast', 'island:expand', 'island:config', 'island:palette',
+  'island:state', 'island:event', 'island:toast', 'island:expand', 'island:config', 'island:palette', 'island:voice', 'island:phone-view',
   'music:state', 'music:lyrics', 'mod:state', 'island:pointer', 'island:near',
   'settings:spotify', 'settings:login', 'settings:section',
 ];
@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld('ada', {
   lyrics: () => ipcRenderer.invoke('music:lyrics'),
   translate: () => ipcRenderer.invoke('music:translate'),
   vizSource: () => ipcRenderer.invoke('viz:source'),
+  // voice assistant
+  voicePcm: (buf) => ipcRenderer.send('voice:pcm', buf),
+  voiceLight: (mode, level) => ipcRenderer.send('voice:light', { mode, level }),
+  phoneFrame: (buf) => ipcRenderer.send('phone:frame', buf),
   // shelf
   pathFor: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   shelfDrag: (paths) => ipcRenderer.send('shelf:drag', paths),

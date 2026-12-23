@@ -9,6 +9,7 @@ const { describeTool, permissionDetail, lastAssistantText } = require('./describ
 const STALE_MS = 30 * 60 * 1000;
 const DONE_LINGER_MS = 9000;
 const ASK_TIMEOUT_MS = 60 * 1000;
+const RISK_MAX_MS = 5 * 60 * 1000;   // how long a step that can't be taken back waits for "Evet"
 const REPLY_MAX_MS = 68 * 1000;   // the Stop hook's curl gives up after 75 s
 
 class HookServer extends EventEmitter {
@@ -20,6 +21,10 @@ class HookServer extends EventEmitter {
     this.seq = 0;
     this.http = null;
     this.timer = null;
+    this.voiceIds = new Set();     // sessions started by the voice assistant (it shows them itself)
+    this.voiceAuto = false;        // the assistant works without asking (see voice.js)
+    this.risk = null;              // (tool, input) -> { kind, title, detail, key } | null, see voice-risk.js
+    this.riskOk = new Set();       // what the user said yes to, until the sentence is done
     this.replies = new Map();      // sessionId -> { res, until, started, timer }
     this.replyWindow = 15;         // seconds a finished session waits for a reply (0 = off)
   }
@@ -57,6 +62,7 @@ class HookServer extends EventEmitter {
       let ev;
       try { ev = JSON.parse(body); } catch { res.writeHead(400); return res.end('{}'); }
       try {
+        if (/[?&]wait=risk\b/.test(req.url)) return this.onRisk(ev, res);
         if (/[?&]wait=ask\b/.test(req.url)) return this.onAsk(ev, res);
         this.onHook(ev, res, { hold: /[?&]wait=reply\b/.test(req.url) });
       } catch (e) {
@@ -91,6 +97,7 @@ class HookServer extends EventEmitter {
         startedAt: Date.now(),
         updatedAt: Date.now(),
       };
+      if (this.voiceIds.has(id)) { s.voice = true; s.project = 'Asistan'; }
       this.sessions.set(id, s);
     }
     s.updatedAt = Date.now();
@@ -137,10 +144,13 @@ class HookServer extends EventEmitter {
       case 'PostToolUse':
         if (s.status !== 'done') s.status = 'working';
         if (s.question) s.question = null;
-        this.clearPendingFor(s.id);
+        this.clearPendingFor(s.id, true);
         break;
 
       case 'PermissionRequest': {
+        // Working without asking: Claude Code's own check already lets ordinary steps through. What it
+        // stops as risky stays undone and Claude says so; nothing is allowed blindly here.
+        if (s.voice && this.voiceAuto) { this.reply(res); return; }
         s.status = 'waiting';
         const reqId = `r${++this.seq}`;
         const pub = {
@@ -148,6 +158,7 @@ class HookServer extends EventEmitter {
           sessionId: s.id,
           project: s.project,
           source: 'code',
+          voice: !!s.voice,
           tool: ev.tool_name,
           title: describeTool(ev.tool_name, ev.tool_input),
           detail: permissionDetail(ev.tool_name, ev.tool_input),
@@ -179,6 +190,8 @@ class HookServer extends EventEmitter {
         s.lastMessage = lastAssistantText(s.transcript) || s.lastMessage;
         s.activity = 'Tamamlandı';
         s.replyUntil = 0;
+        // the assistant shows and reads its own answer: no card, and no waiting for a reply
+        if (s.voice) { s.status = 'idle'; break; }
         if (opts.hold && this.replyWindow > 0 && s.source === 'code') {
           this.releaseReply(s.id);
           const r = { res, started: Date.now(), until: Date.now() + this.replyWindow * 1000, timer: null };
@@ -213,6 +226,43 @@ class HookServer extends EventEmitter {
     this.reply(res);
     this.push();
   }
+
+  // The assistant works without asking, but a step that can't be taken back (delete, send, pay) waits
+  // here for one "Evet". No answer means no.
+  onRisk(ev, res) {
+    const s = this.session(ev);
+    const r = s.voice && this.risk ? this.risk(ev.tool_name, ev.tool_input || {}) : null;
+    if (!r || this.riskOk.has(r.key)) return this.reply(res);
+    s.status = 'waiting';
+    const reqId = `r${++this.seq}`;
+    const pub = { id: reqId, sessionId: s.id, project: s.project, source: 'code', voice: true, risk: r.kind, tool: ev.tool_name, title: r.title, detail: r.detail, at: Date.now() };
+    const timer = setTimeout(() => this.answer(reqId, 'late'), RISK_MAX_MS);
+    this.pending.set(reqId, { pub, res, sessionId: s.id, timer, key: r.key });
+    res.on('close', () => { if (this.pending.has(reqId)) { clearTimeout(timer); this.pending.delete(reqId); this.afterPermission(s); this.push(); } });
+    this.emit('event', { type: 'permission', sessionId: s.id, project: s.project, summary: r.title });
+    this.emit('risk', pub);
+    this.push();
+    return undefined;
+  }
+
+  /** The same question for Ada's own screen tools, asked by Ada itself, so it does not depend on Claude
+   *  Code running the hook. One "Evet" is good for one step. onClose(f): f runs if Claude gives up. */
+  guard(sessionId, tool, input, onClose = () => {}) {
+    const r = this.risk ? this.risk(tool, input) : null;
+    if (!r) return Promise.resolve();
+    if (this.riskOk.delete(r.key)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      let gone = () => {};
+      const res = { headersSent: false, writableEnded: false, writeHead() {}, on: (_e, f) => { gone = f; },
+        end: (b) => { const o = JSON.parse(b).hookSpecificOutput; this.riskOk.delete(r.key); if (!o || o.permissionDecision === 'allow') resolve(); else reject(new Error(o.permissionDecisionReason)); } };
+      onClose(() => { gone(); reject(new Error('Vazgeçildi')); });
+      this.voiceIds.add(sessionId);
+      this.onRisk({ session_id: sessionId, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, res);
+    });
+  }
+
+  /** the step that is waiting for "Evet" right now */
+  riskNow() { const p = [...this.pending.values()].find((x) => x.pub.risk); return p ? p.pub : null; }
 
   // AskUserQuestion: hold the hook until the question is answered on the island (or released).
   onAsk(ev, res) {
@@ -314,14 +364,35 @@ class HookServer extends EventEmitter {
     return true;
   }
 
+  /** A sentence is done (or was stopped): the assistant's session rests until the next one. */
+  idleVoice(id) {
+    const s = this.sessions.get(id);
+    if (!s || !this.voiceIds.has(id)) return;
+    this.clearPendingFor(id);
+    this.riskOk.clear();
+    s.status = 'idle';
+    s.activity = '';
+    s.question = null;
+    this.push();
+  }
+
+  /** The assistant's Claude process ended or was stopped (a killed one sends no SessionEnd). */
+  endVoice(id) {
+    if (!this.voiceIds.has(id)) return;
+    this.clearPendingFor(id);
+    this.sessions.delete(id);
+    this.push();
+  }
+
   afterPermission(s) {
     const stillWaiting = [...this.pending.values()].some((p) => p.sessionId === s.id);
     if (!stillWaiting && s.status === 'waiting') s.status = 'working';
   }
 
-  clearPendingFor(sessionId) {
+  // keepRisk: another step ended while one still waits for its "Evet"
+  clearPendingFor(sessionId, keepRisk) {
     for (const [id, p] of this.pending) {
-      if (p.sessionId === sessionId) this.answer(id, null);
+      if (p.sessionId === sessionId && !(keepRisk && p.pub.risk)) this.answer(id, null);
     }
     for (const [id, a] of (this.asks || new Map())) {
       if (a.sessionId === sessionId) this.answerAsk(id, null);
@@ -337,8 +408,13 @@ class HookServer extends EventEmitter {
     const p = this.pending.get(reqId);
     if (!p) return;
     this.pending.delete(reqId);
+    clearTimeout(p.timer);
     let out = {};
-    if (decision === 'allow') {
+    if (p.pub.risk) {
+      if (decision === 'allow') this.riskOk.add(p.key);
+      const why = decision === 'late' ? 'Kullanıcı beş dakika içinde cevap vermedi, bu adım yapılmadı. Başka yoldan deneme; neyin beklediğini söyle ve bitir.' : 'Kullanıcı bu adıma hayır dedi. Başka yoldan deneme; yapılmadığını kısaca söyle.';
+      out = { hookSpecificOutput: { hookEventName: 'PreToolUse', ...(decision === 'allow' ? { permissionDecision: 'allow', permissionDecisionReason: 'Kullanıcı onayladı.' } : { permissionDecision: 'deny', permissionDecisionReason: why }) } };
+    } else if (decision === 'allow') {
       out = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } };
     } else if (decision === 'deny') {
       out = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'Kullanıcı Ada üzerinden reddetti.' } } };
