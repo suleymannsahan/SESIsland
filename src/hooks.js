@@ -34,6 +34,20 @@ function hookEntry(port, maxTime, query = '') {
 // The other one only tells Ada that hooks are running at all.
 const riskSettings = (port) => ({ hooks: { UserPromptSubmit: [{ hooks: [hookEntry(port, 5)] }], PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [hookEntry(port, 330, '?wait=risk')] }] } });
 
+// Everything the light assistant's Claude is told: it does not read the user's settings, so Ada's hooks
+// and the user's own permission rules (what must never be done) come with it.
+function lightSettings(port, { risk, ask }) {
+  const h = { UserPromptSubmit: [{ hooks: [hookEntry(port, 5)] }] };
+  if (risk) h.PreToolUse = riskSettings(port).hooks.PreToolUse;
+  if (ask) h.PermissionRequest = [{ matcher: '*', hooks: [hookEntry(port, 600)] }];
+  let own = {};
+  try { own = read(); } catch { /* unreadable: nothing to take over */ }
+  const out = { hooks: h };
+  if (own.permissions && typeof own.permissions === 'object') { const { deny, ask: asks, allow, additionalDirectories } = own.permissions; out.permissions = JSON.parse(JSON.stringify({ deny, ask: asks, allow, additionalDirectories })); }
+  for (const k of ['env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper']) if (own[k] !== undefined) out[k] = own[k];
+  return out;
+}
+
 // Kept for tests: the equivalent single-line command.
 function cmd(port, maxTime) {
   const e = hookEntry(port, maxTime);
@@ -129,4 +143,4 @@ function isOutdated(port) {
   }
 }
 
-module.exports = { install, uninstall, isInstalled, isOutdated, SETTINGS, EVENTS, cmd, hookEntry, riskSettings };
+module.exports = { install, uninstall, isInstalled, isOutdated, SETTINGS, EVENTS, cmd, hookEntry, riskSettings, lightSettings };

@@ -67,7 +67,7 @@
       return {
         mode: 'card', key: 'voice:card' + r.id, status: r.ok ? 'done' : 'error',
         html: `<div class="card"><div class="card-head"><span class="vmic">${MIC}</span><span class="proj vtext">${esc(r.text || 'Sesli asistan')}</span><span class="queue"></span>${btn('close', 'Kapat')}</div>
-          <p class="msg vsay">${esc(r.say)}</p></div>`,
+          <p class="msg vsay">${esc(r.say)}</p>${r.list ? `<ul class="vhelp">${r.list.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}</div>`,
       };
     }
     if (r) return pill('ok' + r.id, r.ok ? 'done' : 'error', `<span class="vmic">${MIC}</span><span class="proj vtext">${esc(r.say)}</span>${r.text ? `<span class="act vtext">“${esc(r.text)}”</span>` : ''}`);
@@ -106,7 +106,7 @@
     // Claude is at work: small results join its list instead of covering it
     if (V.work && !x.confirm) { V.steps.push({ text: say, state: x.ok === false ? 'no' : 'ok' }); draw(); return; }
     const card = !!x.card || say.length > 60;
-    const r = { id: ++ids, say, ok: x.ok !== false, card, confirm: x.confirm || null, text: x.text || '', until: x.confirm ? Date.now() + 20000 : Date.now() + (card ? Math.min(20000, 5000 + say.length * 45) : 3000) };
+    const r = { id: ++ids, say, list: Array.isArray(x.list) ? x.list : null, ok: x.ok !== false, card, confirm: x.confirm || null, text: x.text || '', until: x.confirm ? Date.now() + 20000 : Date.now() + (card ? Math.min(20000, (x.list ? 9000 : 5000) + say.length * 45) : 3000) };
     V.res = r;
     if (!r.confirm && !V.speech) blink(r.ok);
     if (r.confirm || !r.ok) Ada.chime('ask');
@@ -322,7 +322,7 @@
     draw();
     const st = await ada.call('voice', 'ready', true);
     if (gen !== V.gen) return;
-    if (!st.ok || !st.result) { turnOff(); ada.openSettings('sesli'); return; }
+    if (!st.ok || !st.result) { turnOff(); ada.call('voice', 'tour'); return; }
     await tryMic();
     if (V.on && A) Ada.chime('hello');
   }

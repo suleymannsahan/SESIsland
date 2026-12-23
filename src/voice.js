@@ -24,6 +24,7 @@ const BASE = [
   'satın alma gibi geri alınamaz bir istek belirsizse yapma, ne anladığını söyle ve sor.',
   'Yapamadığın bir şeyi yaptım deme. Hızlı ol: gereksiz kontrol ve açıklama yapma, bitince tek cümleyle söyle.',
 ];
+const LIGHT_TOOLS = 'Bash,PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch';
 const CODING = [
   'Kullanıcı bu projede yapılmasını istediği işi sesli söyledi; metinde yanlış duyulmuş kelimeler olabilir.',
   'İşi bu klasörde bitir ve varsa testlerle doğrula. Commit, push ve yayınlama yalnızca açıkça istenirse.',
@@ -187,7 +188,7 @@ class Voice {
     const tools = ['WebSearch', ...(mcp ? [auto ? 'mcp__ada' : 'mcp__ada__look'] : [])].join(',');
     const args = [...found.pre, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--effort', opts.effort || 'low', '--permission-mode', auto ? 'auto' : 'default', '--allowedTools', tools,
-      ...(mcp ? ['--mcp-config', mcp] : []), ...(risk ? ['--settings', risk] : []), '--append-system-prompt', system, ...(model ? ['--model', model] : []), ...(resume ? ['--resume', resume] : ['--session-id', id])];
+      ...(mcp ? ['--mcp-config', mcp] : []), ...(opts.light ? ['--settings', opts.light, '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--tools', LIGHT_TOOLS] : risk ? ['--settings', risk] : []), '--append-system-prompt', system, ...(model ? ['--model', model] : []), ...(resume ? ['--resume', resume] : ['--session-id', id])];
     const p = spawn(found.file, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const c = { key, p, id, risk, resumed: !!resume, turn: null, model: model || '', dead: false, err: '', used: false };
     this.proc = c;

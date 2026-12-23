@@ -317,3 +317,15 @@ mark { background: color-mix(in srgb, var(--fener) 40%, transparent); color: inh
 .sc-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .sc-edit[hidden], #sc-new[hidden] { display: none; }
 textarea { width: 100%; height: auto; flex: none; font: inherit; line-height: 1.5; resize: vertical; padding: 9px 12px; border-radius: 10px; }
+
+/* what most people never need, folded away */
+.more { margin-top: 12px; }
+.more > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 55%, transparent); }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary span { font-size: 12.5px; color: var(--mist); }
+.more > summary::after { content: ""; margin-left: auto; align-self: center; width: 7px; height: 7px; border: solid var(--mist); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); transition: transform .2s; }
+.more[open] > summary::after { transform: rotate(-135deg); }
+.more > summary:hover { background: var(--card); }
+.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.more[open] > .card { margin-top: 12px; }
+body.searching .more > summary { display: none; }

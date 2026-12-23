@@ -148,3 +148,28 @@ test('sunucu: karşısında bağlantı olmayan izin beklerken kapanabilir', () =
   s.pending.set('d1', { pub: {}, res: null, sessionId: 'x' });
   assert.doesNotThrow(() => s.stop());
 });
+
+test('ses: anında tıklama, ama gönder ve sil beklenir', () => {
+  const c = { apps };
+  assert.ok(v.instant("Kaydet'e tıkla", c));
+  assert.ok(v.instant('ayarlar düğmesine bas', c));
+  for (const s of ["Gönder'e bas", "Sil'e tıkla", "enter'a bas"]) assert.ok(!v.instant(s, c), s);
+});
+
+test('ses: tam mod yalnızca bağlı uygulamalar gerekince', () => {
+  for (const s of ['son mailimi oku', 'takvimime toplantı ekle', "Slack'te Ayşe'ye yaz"]) assert.ok(v.needsAll(s), s);
+  for (const s of ['masaüstündeki dosyaları tarihe göre sırala', 'normalde ne yapıyorsan yap', "Chrome'da hava durumuna bak"]) assert.ok(!v.needsAll(s), s);
+});
+
+test('ses: yardım öndeki programa göre', () => {
+  assert.equal(plus.helpFor('chrome').title, 'Tarayıcıda');
+  assert.equal(plus.helpFor('bilinmeyen').title, 'Şunları diyebilirsin');
+  for (const p of ['chrome', 'code', 'winword', 'spotify', 'explorer', '']) for (const s of plus.helpFor(p).list) assert.ok(one(s), `${s} anlaşılmıyor`);
+});
+
+test('hook: hızlı modda onay soruları kalır', () => {
+  const h = require('../src/hooks');
+  const a = h.lightSettings(1, { risk: true, ask: false });
+  assert.ok(a.hooks.PreToolUse && a.hooks.UserPromptSubmit && !a.hooks.PermissionRequest);
+  assert.ok(h.lightSettings(1, { risk: false, ask: true }).hooks.PermissionRequest);
+});

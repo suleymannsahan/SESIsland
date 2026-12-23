@@ -180,6 +180,7 @@ const RULES = [
   [/^(?:adres cubuguna (?:git|gec)|adres cubugu)$/, keys('ctrl+l', 'Adres çubuğu')],
   [/^(birinci|ikinci|ucuncu|dorduncu|besinci|altinci|yedinci|sekizinci|son) sekme(?:ye (?:gec|git)|yi ac)?$/, (m) => { const i = ['birinci', 'ikinci', 'ucuncu', 'dorduncu', 'besinci', 'altinci', 'yedinci', 'sekizinci', 'son'].indexOf(m[1]) + 1; return { do: 'keys', keys: `ctrl+${i}`, say: `${m[1] === 'son' ? 'Son' : `${i}.`} sekme` }; }],
   // ---- the day, studying, the board
+  [/^(?:ne (?:diyebilirim|soyleyebilirim)|neler (?:yapabilirsin|yapabiliyorsun|diyebilirim)|komutlar(?:i goster)?|yardim)$/, () => ({ do: 'help' })],
   [/^(?:gunumu (?:ozetle|anlat)|gunum nasil(?: gecicek| gecer)?|bugun (?:ne var|neler var|ne yapacagim|planim ne)|bugunku (?:planim|programim)(?: ne)?)$/, () => ({ do: 'day' })],
   [/^(?:derse basliyorum|ders calismaya basliyorum|calismaya basliyorum|ders mod(?:u|una|unu)(?: ac| gec| baslat)?)$/, () => ({ do: 'study', on: true })],
   [/^(?:ders(?:im)? bitti|dersi bitir|ders calismam bitti|calismam bitti|ders modunu (?:kapat|bitir)|ders modundan cik)$/, () => ({ do: 'study', on: false })],
@@ -316,12 +317,14 @@ function plan(text, ctx) {
 
 // Actions that may start in the first short pause, before the sentence is surely over: their words are
 // complete by themselves and doing them early hurts nobody.
-const EARLY = new Set(['volume', 'mute', 'media', 'launch', 'pomodoro', 'ask', 'switch', 'bright', 'folder', 'page', 'url', 'timer', 'quit', 'theme', 'day', 'study', 'text', 'again', 'that', 'undo']);
-const early = (plan) => !!plan && plan.every((a) => EARLY.has(a.do) || (a.do === 'window' && a.cmd !== 'close') || (a.do === 'keys' && !['ctrl+w', 'delete', 'enter', 'ctrl+x', 'ctrl+v'].includes(a.keys)));
+const EARLY = new Set(['volume', 'mute', 'media', 'launch', 'pomodoro', 'ask', 'switch', 'bright', 'folder', 'page', 'url', 'timer', 'quit', 'theme', 'day', 'study', 'text', 'again', 'that', 'undo', 'help']);
+// a button that sends, deletes or pays is not pressed before the sentence is surely over
+const HEAVY = /\b(?:sil|gonder|yolla|paylas|yayinla|ode|satin|siparis|onayla|kaldir|bosalt|teslim|cikis|kapat|delete|send|remove|post|publish|submit|pay|buy|order|sign out|log out)/;
+const early = (plan) => !!plan && plan.every((a) => EARLY.has(a.do) || (a.do === 'press' && a.button === 'left' && !HEAVY.test(fold(a.name))) || (a.do === 'window' && a.cmd !== 'close') || (a.do === 'keys' && !['ctrl+w', 'delete', 'enter', 'ctrl+x', 'ctrl+v'].includes(a.keys)));
 
 // Even earlier: while the words are still arriving. Only when they already end in the verb, so "sesi 3…"
 // (30), "saat kaç…" (kaçta) or "sonraki şarkı…" (şarkıyı beğen) never start too soon.
-const VERB_END = /\b(?:ac|kapat|kis|artir|azalt|yukselt|dusur|indir|durdur|duraklat|baslat|gec|kucult|buyut|kaydir|yenile|yap|calistir|oynat|cevir|kisalt|duzelt|ozetle)$/;
+const VERB_END = /\b(?:ac|kapat|kis|artir|azalt|yukselt|dusur|indir|durdur|duraklat|baslat|gec|kucult|buyut|kaydir|yenile|yap|calistir|oynat|cevir|kisalt|duzelt|ozetle|tikla|bas)$/;
 const instant = (text, ctx) => {
   const t = plainVerbs(fold(clean(text)));
   return VERB_END.test(t) && early(plan(text, ctx));
@@ -343,6 +346,10 @@ function forMe(text) {
   // an order with something after it: "şu dosyayı aç masaüstündekini"
   return words.slice(0, -1).some((w) => new RegExp(`^(?:${ORDER})$`).test(w) && !['et', 'al', 'bak', 'ver', 'say', 'bas', 'ara', 'yaz', 'cik'].includes(w)) ? 'maybe' : 'no';
 }
+
+// Work that needs what the user connected to Claude Code (mail, calendar, their own tools): then Claude
+// starts with all of it instead of the light set.
+const needsAll = (text) => /\b(?:gmail|outlook|e-?posta|mail(?:i|e|im|imi|ler|leri|lerimi|lerime|ime)?|takvim|calendar|google drive|drive['’]?(?:da|dan|a)|slack|notion|canva|figma|zapier|vercel|linear|jira|asana|mcp|eklenti|beceri|skill)\w*/.test(fold(text));
 
 // Can the small, quick model do it? Short orders with nothing to think about.
 const HARD = /\b(?:duzelt|ozetle|arastir|analiz|kod|proje|karsilastir|hazirla|neden|niye|nasil|mail|e-?posta|rapor|sunum|odev|makale|cevir|hata|derle|coz|incele|acikla|tasarla|gelistir|yaniti?|cevap|sil)\w*/;
@@ -375,4 +382,4 @@ const wantsWord = (text) => /\b(?:bit[a-z]*|tamamla[a-z]*|hazir ol[a-z]*|ol(?:un
 
 // at the end: voice-plus.js uses fold() from here
 let textJob = () => null;
-module.exports = { useTextJob: (f) => { textJob = f; }, sentence: stripPolite, isRestart, wantsWord, instant, complete, plan, fold, isGhost, findApp, addressed, isStop, isOff, yesNo, early, forMe, simple, targetForms };
+module.exports = { useTextJob: (f) => { textJob = f; }, sentence: stripPolite, isRestart, wantsWord, needsAll, instant, complete, plan, fold, isGhost, findApp, addressed, isStop, isOff, yesNo, early, forMe, simple, targetForms };

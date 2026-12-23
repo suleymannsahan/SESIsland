@@ -1351,3 +1351,7 @@ body[data-skin="light"] .tmr { background: rgba(20, 32, 48, .05); }
 .vsteps:empty { display: none; }
 .voice-pill .vsaid { box-sizing: border-box; width: 300px; max-width: none; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; }
 .vlive { margin: 8px 0 0; font-size: 13px; color: var(--deniz); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "ne diyebilirim?" */
+.vhelp { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.vhelp li { font-size: 13px; padding: 5px 10px; border-radius: 9px; background: color-mix(in srgb, var(--foam) 9%, transparent); color: var(--foam); }

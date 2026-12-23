@@ -6,6 +6,9 @@ html, body { height: 100%; overflow: hidden; background: transparent; font: 600 
 
 #edge { position: fixed; inset: 0; opacity: 0; transition: opacity .45s ease; }
 body:not([data-mode="off"]) #edge { opacity: 1; transition-duration: .18s; }
+/* it begins at the island and spreads round the screen */
+body.born #edge { animation: born .55s cubic-bezier(.25, .7, .3, 1) both !important; }
+@keyframes born { from { clip-path: circle(4% at var(--home, 50%) 0); } to { clip-path: circle(125% at var(--home, 50%) 0); } }
 body[data-mode="think"] { --speed: 6s; --c1: #3f8cff; --c2: #7b6bff; --c3: #b06bff; --c4: #7b6bff; --c5: #2fb6ff; }
 body[data-mode="work"] { --speed: 7s; --c1: #ffcf6b; --c2: #ff9d5c; --c3: #f0528f; --c4: #ff9d5c; --c5: #ffe3a3; }
 body[data-mode="done"] { --c1: #3ddc97; --c2: #7cf0c0; --c3: #2fd6c3; --c4: #7cf0c0; --c5: #3ddc97; }

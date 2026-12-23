@@ -259,7 +259,7 @@
 
   // ------------------------------------------------------------ simple options
   const set = (patch) => ada.setSettings(patch);
-  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
+  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
     $('opt-' + k).addEventListener('change', async (e) => {
       await set({ [k]: e.target.checked });
       if (k === 'shortcuts') refreshShortcuts();
@@ -409,6 +409,7 @@
     const b = bd.result;
     $('bd-dir').textContent = !b.dir ? 'Klasör seçilmedi.' : !b.kind ? `${b.dir} · bu klasörde PlatformIO ya da Arduino projesi yok` : `${b.dir} · ${b.kind === 'pio' ? 'PlatformIO' : 'Arduino'} projesi${b.tool ? '' : ' · yükleme aracı bulunamadı'}`;
   }
+  $('tour').addEventListener('click', () => ada.call('voice', 'tour'));
   $('sp-clear').addEventListener('click', async () => { await ada.call('voice', 'clearSpeed'); showPlus(); });
   $('bd-pick').addEventListener('click', async () => { await ada.call('voice', 'pickFolder', 'board'); showPlus(); });
   $('pr-pick').addEventListener('click', async () => {
@@ -456,8 +457,8 @@
     if (!st.claude) warn.push('Claude Code bulunamadı: hızlı komutlar çalışır, diğer istekler çalışmaz.');
     else if (!st.hooks) warn.push('Claude Code hook\'ları kurulu değil: asistan izin isteyemez, bu yüzden değişiklik gerektiren işleri yapamaz. Tepsi menüsünden kur.');
     const voices = () => window.speechSynthesis.getVoices().some((v) => /^tr\b/i.test(v.lang));
-    if (!voices()) await new Promise((ok) => setTimeout(ok, 800));
-    if (!voices()) warn.push('Bilgisayarda Türkçe ses yok: cevaplar sesli okunamaz. Windows Ayarlar → Saat ve dil → Konuşma → Ses ekle.');
+    if ($('opt-voiceTalk').checked && !voices()) await new Promise((ok) => setTimeout(ok, 800));
+    if ($('opt-voiceTalk').checked && !voices()) warn.push('Bilgisayarda Türkçe ses yok: cevaplar sesli okunamaz. Windows Ayarlar → Saat ve dil → Konuşma → Ses ekle.');
     $('vo-warn').textContent = warn.join(' ');
     $('vo-warn').hidden = !warn.length;
   }
@@ -673,6 +674,8 @@
   function search(q) {
     const n = norm(q.trim());
     document.body.classList.toggle('searching', !!n);
+    // folded groups open while searching and close again after it
+    document.querySelectorAll('details.more').forEach((d) => { if (n) { if (d.dataset.was === undefined) d.dataset.was = d.open ? '1' : ''; d.open = true; } else if (d.dataset.was !== undefined) { d.open = !!d.dataset.was; delete d.dataset.was; } });
     let any = false;
     for (const sec of sections) {
       let hits = 0;
@@ -729,7 +732,7 @@
     schedule = JSON.parse(JSON.stringify(s.schedule || { classes: [], exams: [] }));
     renderClasses();
     renderExams();
-    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
+    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
     document.querySelectorAll('input[name="skin"]').forEach((r) => { r.checked = r.value === (c.skin || 'slate'); });
     document.querySelectorAll('input[name="accent"]').forEach((r) => { r.checked = r.value === (c.accent || 'deniz'); });
     document.querySelectorAll('input[name="soundPack"]').forEach((r) => { r.checked = r.value === (c.soundPack || 'klasik'); });

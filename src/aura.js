@@ -80,7 +80,7 @@ class Aura {
     this.mode = flash ? 'off' : mode;
     const o = this.get(d);
     o.mode = mode;
-    this.post(o, { mode, still: c.still, ...(level !== undefined ? { level } : {}) });
+    this.post(o, { mode, still: c.still, home: c.home, ...(level !== undefined ? { level } : {}) });
     this.settle(o);
     if (flash) setTimeout(() => { if (o.mode === mode) { o.mode = 'off'; this.settle(o); } }, 1200);
   }

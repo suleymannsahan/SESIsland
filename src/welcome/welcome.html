@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+  <title>Ada · Tanıtım turu</title>
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+  <main>
+    <ol class="dots" aria-hidden="true"><li></li><li></li><li></li><li></li></ol>
+
+    <section data-step="0">
+      <img class="logo" src="../../assets/icon.png" alt="" width="92" height="92">
+      <h1>Bilgisayarınla konuş</h1>
+      <p class="lead">“Chrome'u aç”, “sesi kıs”, “bunu İngilizceye çevir”. Ada söylediğini yapar. Hazırlanması bir iki dakika sürer.</p>
+      <div class="facts">
+        <h2>Başlamadan bil</h2>
+        <ul>
+          <li>Dinleme yalnızca sen açınca çalışır, kapatana kadar sürer.</li>
+          <li>Konuşman yazıya çevrilmek için seçtiğin hizmete (Deepgram ya da Groq) gider. Ada ses kaydı saklamaz.</li>
+          <li>Hazır komutlar bilgisayarında çalışır. Gerisi kendi Claude hesabına gider.</li>
+          <li>Ada ekranını ancak sen izin verirsen görür ve kullanır.</li>
+        </ul>
+      </div>
+      <div class="go"><button data-next>Başlayalım</button></div>
+    </section>
+
+    <section data-step="1" hidden>
+      <h1>Mikrofonunu seç</h1>
+      <p class="lead">Birkaç kelime söyle, çizgi hareket etmeli.</p>
+      <label for="mic">Mikrofon</label>
+      <select id="mic"><option value="">Windows'un varsayılanı</option></select>
+      <div class="meter" aria-hidden="true"><i id="bar"></i></div>
+      <p id="mic-msg" class="msg" role="status">Bir şeyler söyle…</p>
+      <div class="go"><button data-back class="quiet">Geri</button><button data-next>Devam</button></div>
+    </section>
+
+    <section data-step="2" hidden>
+      <h1>Ses tanımayı bağla</h1>
+      <p class="lead">Ada'nın seni duyduğu an anlaması için ücretsiz bir Deepgram anahtarı gerekiyor.</p>
+      <ol class="how">
+        <li>Deepgram'da hesap aç. <button class="link" id="dg">Deepgram'ı aç</button></li>
+        <li><b>API Keys</b> bölümünde yeni bir anahtar oluşturup kopyala.</li>
+        <li>Buraya yapıştır:</li>
+      </ol>
+      <div class="field"><input id="key" type="password" spellcheck="false" autocomplete="off" aria-label="Deepgram API anahtarı"><button id="key-save">Bağlan</button></div>
+      <p id="key-msg" class="msg" role="status"></p>
+      <p id="claude" class="check"></p>
+      <div class="go"><button data-back class="quiet">Geri</button><button data-next id="to-try">Devam</button></div>
+    </section>
+
+    <section data-step="3" hidden>
+      <h1>İlk komutunu söyle</h1>
+      <p class="lead">Ada şimdi dinliyor. Şunlardan birini söyle:</p>
+      <ul class="say"><li>Saat kaç</li><li>Sesi 30 yap</li><li>YouTube'u aç</li><li>Ne diyebilirim</li></ul>
+      <div class="heard" id="heard" role="status"><span>Söylediğin burada görünecek.</span></div>
+      <label class="sw"><input type="checkbox" id="screen"><span>Ada ekranımı görsün ve kullansın <em>Programların içinde tıklayıp yazabilir. Düğme adları ve ekran görüntüleri Claude'a gider. Silme, gönderme ve ödemede yine sana sorar.</em></span></label>
+      <div class="go"><button data-back class="quiet">Geri</button><button id="done">Bitir</button></div>
+      <p class="fine">Dinlemeyi istediğin zaman <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>S</kbd> ile açıp kapatırsın.</p>
+    </section>
+  </main>
+  <script src="welcome.js"></script>
+</body>
+</html>

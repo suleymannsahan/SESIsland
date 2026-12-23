@@ -6,7 +6,7 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 
 ## [Yayınlanmamış]
 
-## [0.9.0] - 2026-12-24
+## [0.9.1] - 2026-12-24
 
 ### Eklendi
 - **Sesli asistan (Ctrl+Alt+S):** açıkken seni dinler. Ses, uygulama, pencere, müzik, sekme, hatırlatma gibi hazır komutları anında yapar, gerisini bilgisayarındaki Claude Code'a verir. İstersen ekranı görüp fareyi ve klavyeyi kullanır.
@@ -21,6 +21,9 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 - **Günün özeti:** "günümü özetle"; sabah selamından sonra kendiliğinden.
 - **Kısayol önerisi:** hep arka arkaya söylenen iki komutu tek söze bağlamayı teklif eder.
 - **Telefondan komut** ve canlı ekran (Tailscale üzerinden).
+- **Tanıtım turu:** mikrofon, anahtar ve ilk komut üç adımda; neyin nereye gittiği baştan yazar.
+- **"Ne diyebilirim?":** öndeki programa göre örnek komutlar.
+- **Hızlı mod:** asistanın Claude'u yalnızca gereken araçlarla başlar.
 - Ayarlarda asistanın ne kadar hızlı olduğunu gösteren ölçümler.
 
 ### Düzeltildi

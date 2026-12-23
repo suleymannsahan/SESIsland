@@ -21,6 +21,7 @@ function tick(t) {
 }
 function mode(m) {
   clearTimeout(flash);
+  if (body.dataset.mode === 'off' && m !== 'off' && !still) { body.classList.add('born'); clearTimeout(mode.t); mode.t = setTimeout(() => body.classList.remove('born'), 560); }
   body.dataset.mode = m;
   if (m === 'done' || m === 'error') flash = setTimeout(() => mode('off'), m === 'done' ? 650 : 1100);
   if (!loop && m !== 'off') loop = requestAnimationFrame(tick);
@@ -99,6 +100,7 @@ function wheel(up) {
 
 window.aura.on((m) => {
   if (m.still !== undefined) { still = m.still; body.classList.toggle('still', still); }
+  if (m.home !== undefined) document.documentElement.style.setProperty('--home', `${m.home}%`);
   if (m.level !== undefined) want = m.level;
   if (m.mode !== undefined) mode(m.mode);
   if (m.label !== undefined) $('what').textContent = m.label;
