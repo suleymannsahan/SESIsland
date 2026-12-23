@@ -24,6 +24,7 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 - Ayarlarda asistanın ne kadar hızlı olduğunu gösteren ölçümler.
 
 ### Düzeltildi
+- Claude Desktop izni beklerken Ada kapatılınca ya da yeniden başlatılınca hata penceresi çıkıyordu.
 - Sabah selamı yanlış günün ders sayısını gösteriyordu.
 
 ## [0.7.6] - 2026-11-25

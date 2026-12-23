@@ -73,7 +73,8 @@ class HookServer extends EventEmitter {
   }
 
   reply(res, obj = {}) {
-    if (res.headersSent || res.writableEnded) return;
+    // a permission seen in Claude Desktop has no one waiting on the line
+    if (!res || res.headersSent || res.writableEnded) return;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(obj));
   }

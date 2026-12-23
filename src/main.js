@@ -2823,7 +2823,7 @@ app.on('before-quit', () => {
   if (serial) serial.close();
   if (winctl) winctl.stopWatch();
   if (voice) voice.close();
-  if (learned) learned.store.saveNow();
+  for (const x of [learned, shortcuts, times, fixes, habits]) if (x) x.store.saveNow();
   stopLive();
   if (phone) phone.stop();
   coolVoice();

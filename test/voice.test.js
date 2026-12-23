@@ -140,3 +140,11 @@ test('kart: proje türü, komut ve hata satırları', () => {
   assert.match(board.trouble('ok\nmain.cpp:3: error: x\nfin'), /^main\.cpp:3: error: x$/);
   assert.ok(board.CRASH.test("Guru Meditation Error: Core 1 panic'ed (LoadProhibited)"));
 });
+
+test('sunucu: karşısında bağlantı olmayan izin beklerken kapanabilir', () => {
+  const mod = require('../src/server');
+  const S = mod.HookServer || Object.values(mod).find((x) => typeof x === 'function' && x.prototype && x.prototype.stop);
+  const s = new S(0);
+  s.pending.set('d1', { pub: {}, res: null, sessionId: 'x' });
+  assert.doesNotThrow(() => s.stop());
+});
