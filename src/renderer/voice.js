@@ -72,6 +72,7 @@
     }
     if (r) return pill('ok' + r.id, r.ok ? 'done' : 'error', `<span class="vmic">${MIC}</span><span class="proj vtext">${esc(r.say)}</span>${r.text ? `<span class="act vtext">“${esc(r.text)}”</span>` : ''}`);
     if (V.hearing) return pill('hear', 'working', `<span class="vmic">${MIC}</span><span class="proj">Anlıyorum…</span>`);
+    if (V.dict) return pill('dict', 'working', `<span class="vmic">${MIC}</span><span class="proj">Yazıyorum</span><span class="act">bitince “dikteyi bitir” de</span>`);
     return null; // standing by: the island is free for everything else, with a small microphone on it
   };
 
@@ -173,7 +174,7 @@
       if (x.stop) { stopWork(x.say || 'Durdurdum'); return; }
       if (x.unnamed) { if (V.hints++ < 3) show({ say: 'Bana diyorsan “Ada” diye başla', text: x.text }); draw(); return; }
       if (x.claude) { if (V.work) { V.queue = [...V.queue, { text: x.text, maybe: x.maybe }].slice(0, 5); draw(); } else work(x.text, x.maybe); return; }
-      if (x.ignored) { draw(); return; }
+      if (x.ignored || x.typed) { draw(); return; }
       if (x.empty) { draw(); return; }
       show(x);
     }).catch((e) => { fail(e.message); });
@@ -340,6 +341,7 @@
     if (V.res && V.res.confirm) ada.call('voice', 'confirm', false);
     if (V.work) stopWork();
     V.gen++;
+    V.dict = false;
     V.on = false;
     V.opening = false;
     V.res = null;
@@ -372,6 +374,7 @@
       const l = cmd.live;
       if (cmd.remote || cmd.remoteEnd) { remote(cmd); return; }
       // something finished by itself (an upload, a project), or Ada has a suggestion
+      if (cmd.dict !== undefined) { V.dict = cmd.dict; draw(); return; }
       if (cmd.note) { if (V.res && V.res.confirm) return; show(cmd.note); return; }
       if (cmd.hearing !== undefined) { if (A && (A.buf || V.hearing)) { V.live = cmd.hearing; draw(); } if (cmd.now && A && A.buf && !A.asking && A.now !== `${A.utter}${cmd.hearing}`) { A.now = `${A.utter}${cmd.hearing}`; soon(A); } return; }
       if (!V.work || !l) return;

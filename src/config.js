@@ -51,6 +51,7 @@ const DEFAULTS = {
   voiceProjects: '',         // "projede …": one project per line, "ad = C:\\klasör"
   boardDir: '',              // "kodu karta yükle": the project's folder
   boardFqbn: 'esp32:esp32:esp32', // the board, for Arduino sketches that don't name one
+  voiceDuck: true,           // music gets quieter while you talk
   voiceLight: true,          // the assistant's Claude carries only what it needs, so it answers sooner
   voiceToured: false,        // the first-run tour was finished
   voiceTalk: false,          // the voice assistant reads Claude's answers aloud (it can't listen meanwhile)

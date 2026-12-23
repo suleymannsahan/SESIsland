@@ -172,11 +172,11 @@ useTextJob(textJob);
 const HELP = [
   [/^(?:chrome|msedge|brave|firefox|opera|vivaldi|arc)$/, 'Tarayıcıda', ['Yeni sekme aç', 'Sayfada fiyat ara', 'Üçüncü sekmeye geç', 'Bunu özetle']],
   [/^(?:code|cursor|devenv|idea64|pycharm64|arduino ide)$/, 'Kod yazarken', ['Projede testleri çalıştır', "Kodu ESP32'ye yükle", 'Bu ne demek', 'Kaydet']],
-  [/^(?:winword|notepad|onenote|acrobat|wordpad)$/, 'Yazarken', ['Bunu kısalt', 'Bunu düzelt', 'Bunu İngilizceye çevir', 'Hepsini seç']],
+  [/^(?:winword|notepad|onenote|acrobat|wordpad)$/, 'Yazarken', ['Dikteyi başlat', 'Bunu kısalt', 'Bunu düzelt', 'Bunu İngilizceye çevir', 'Hepsini seç']],
   [/^spotify$/, 'Müzikte', ['Sonraki şarkı', 'Müziği durdur', 'Sesi 30 yap', 'Tarkan çal']],
   [/^explorer$/, 'Dosyalarda', ['İndirilenleri aç', 'Staj defteri dosyasını bul', 'Pencereyi sola al']],
 ];
-const ALWAYS = ["Chrome'u aç", 'Geri al', 'Aynısını yap', '10 dakika sonra çayı hatırlat', 'Günümü özetle', 'Derse başlıyorum'];
+const ALWAYS = ["Chrome'u aç", 'Dikteyi başlat', 'Geri al', 'Aynısını yap', '10 dakika sonra çayı hatırlat', 'Günümü özetle', 'Derse başlıyorum'];
 /** proc: the program in front -> { title, list } */
 function helpFor(proc) {
   const hit = HELP.find(([re]) => re.test(String(proc || '').toLowerCase()));

@@ -259,7 +259,7 @@
 
   // ------------------------------------------------------------ simple options
   const set = (patch) => ada.setSettings(patch);
-  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
+  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
     $('opt-' + k).addEventListener('change', async (e) => {
       await set({ [k]: e.target.checked });
       if (k === 'shortcuts') refreshShortcuts();
@@ -732,7 +732,7 @@
     schedule = JSON.parse(JSON.stringify(s.schedule || { classes: [], exams: [] }));
     renderClasses();
     renderExams();
-    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
+    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
     document.querySelectorAll('input[name="skin"]').forEach((r) => { r.checked = r.value === (c.skin || 'slate'); });
     document.querySelectorAll('input[name="accent"]').forEach((r) => { r.checked = r.value === (c.accent || 'deniz'); });
     document.querySelectorAll('input[name="soundPack"]').forEach((r) => { r.checked = r.value === (c.soundPack || 'klasik'); });

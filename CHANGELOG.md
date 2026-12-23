@@ -6,12 +6,15 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 
 ## [Yayınlanmamış]
 
-## [0.9.1] - 2026-12-24
+## [0.9.2] - 2026-12-24
 
 ### Eklendi
 - **Sesli asistan (Ctrl+Alt+S):** açıkken seni dinler. Ses, uygulama, pencere, müzik, sekme, hatırlatma gibi hazır komutları anında yapar, gerisini bilgisayarındaki Claude Code'a verir. İstersen ekranı görüp fareyi ve klavyeyi kullanır.
 - **Ekran kenarında renkli ışık:** konuşurken sesine göre parlar; Ada düşünürken, çalışırken ve bitirince renk değiştirir.
 - **Ada'nın kendi imleci:** ekranı kullanırken ne yaptığı ayrı, renkli bir imleçte görünür.
+- **Dikte:** "dikteyi başlat" deyince söylediklerin imlecin olduğu yere yazılır; dolgu sözleri siler, "perşembe, pardon cuma" gibi düzeltmeleri anlar.
+- **Taslak:** "buraya hocaya gecikeceğimi anlatan kısa bir mail yaz".
+- Sen konuşurken müziğin sesi kısılır.
 - **Seçili metinle çalışma:** "bunu İngilizceye çevir", "kısalt", "düzelt", "resmi yap", "özetle", "bu ne demek".
 - **Bağlam ve geri alma:** "bunu kapat", "onu kapat", "aynısını yap", "geri al".
 - **Yanlış duyulanı düzeltme:** "Öyle değil, Chrome'u aç demek istedim" deyince hem yapar hem öğrenir.

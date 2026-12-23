@@ -94,12 +94,14 @@ public static class AdaScreen {
     finally { for (n = n - 1; n >= 0; n--) { Key(keys[n], (ushort)MapVirtualKey(keys[n], 0), Ext(keys[n]) | 2u); Thread.Sleep(10); } }
   }
   public static void TypeText(string s) {
+    int k = 0;
     foreach (char c in s) {
       if (c == '\r') continue;
       if (c == '\n') Press(new ushort[] { 0x0D });
       else if (c == '\t') Press(new ushort[] { 0x09 });
+      else if (c == '\b') Press(new ushort[] { 0x08 });
       else { Key(0, c, 4); Key(0, c, 6); }
-      Thread.Sleep(3);
+      if (++k % 4 == 0) Thread.Sleep(3);   // one sleep is about 15 ms, whatever is asked
     }
   }
 }
@@ -154,6 +156,15 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [AdaScreen]::Ghost = [bool]$j.ghost
     switch ($j.c) {
       'look'   { Answer (Look $j) }
+      'focus'  {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $f = [System.Windows.Automation.AutomationElement]::FocusedElement
+        $t = $f.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+        $edit = -not $f.Current.IsPassword -and $f.Current.IsKeyboardFocusable -and ($t -eq 'Edit' -or $t -eq 'Document')
+        $vp = $null
+        if ($edit -and $f.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and $vp.Current.IsReadOnly) { $edit = $false }
+        Answer @{ id = $id; ok = $true; edit = [bool]$edit }
+      }
       'click'  { [AdaScreen]::Click([int]$j.x, [int]$j.y, ($j.button -eq 'right'), [Math]::Max(1, [Math]::Min(3, [int]$j.count))); Answer @{ id = $id; ok = $true } }
       'drag'   { [AdaScreen]::Drag([int]$j.x, [int]$j.y, [int]$j.x2, [int]$j.y2); Answer @{ id = $id; ok = $true } }
       'scroll' { [AdaScreen]::Scroll([int]$j.x, [int]$j.y, [Math]::Max(-20, [Math]::Min(20, [int]$j.n))); Answer @{ id = $id; ok = $true } }

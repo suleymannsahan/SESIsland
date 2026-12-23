@@ -43,6 +43,7 @@ const { Aura } = require('./aura');
 const plus = require('./voice-plus');
 const { TextClaude } = require('./text-claude');
 const board = require('./board');
+const dictation = require('./dictation');
 const { PhoneServer, tsServe, tsOff, wavOf } = require('./phone');
 const { PhonePush } = require('./phone-push');
 const { risk: riskOf, wordRisk } = require('./voice-risk');
@@ -1143,6 +1144,7 @@ const LIGHTS = ['off', 'speech', 'think', 'work', 'done', 'error'];
 ipcMain.on('voice:light', (e, m) => {
   if (!win || e.sender !== win.webContents || !m || !LIGHTS.includes(m.mode)) return;
   // not over a game or a film
+  if (m.mode === 'speech') duckDown(); else { clearTimeout(duck.off); duck.off = setTimeout(duckUp, 500); }
   const away = fullscreenHidden && config.get().hideFullscreen;
   theAura().light(away ? 'off' : m.mode, Number.isFinite(m.level) ? Math.max(0, Math.min(1, m.level)) : undefined);
 });
@@ -1474,6 +1476,7 @@ const daySay = () => plus.dayText({ ...schedule.get(), events: (calendar && cale
 
 /** one command, remembered for "geri al" and "aynısını yap" */
 async function doOne(a, device) {
+  if (a.do === 'volume' || a.do === 'mute') duckUp();   // the change is meant for the real volume
   const vol = { ...sysVol.state };
   const r = await VOICE_DO[a.do](a, device);
   if (r.miss || r.confirm) return r;
@@ -1484,6 +1487,78 @@ async function doOne(a, device) {
   if (a.do === 'switch' && a.app) lastApp = a.app;
   if (a.do === 'theme') undo.push('Eski görünüm', () => VOICE_DO.theme({ dark: !a.dark }));
   return r;
+}
+
+// ---- dictation: what is said goes where the cursor is, until "dikteyi bitir"
+let dict = null;            // { d: Dictation, timer }
+const DICT_QUIET = 90 * 1000;
+function dictStop(say) {
+  if (!dict) return;
+  clearTimeout(dict.timer);
+  dict = null;
+  send('island:voice', { dict: false });
+  if (say) note({ say });
+}
+function dictWait() { clearTimeout(dict.timer); dict.timer = setTimeout(() => dictStop('Bir süredir ses yok, dikteyi kapattım'), DICT_QUIET); }
+async function dictate(said, soon) {
+  if (soon && !dictation.isOff(said)) return { text: said, wait: true };
+  const x = dict.d.take(said);
+  if (x && x.off) { const n = dict.d.n; dictStop(); return { text: said, say: n ? `Dikte bitti · ${n} kelime` : 'Dikte kapandı' }; }
+  dictWait();
+  if (!x) return { text: said, typed: true };
+  try {
+    if (x.keys) for (let i = 0; i < x.times; i++) await screenDo({ c: 'keys', keys: x.keys });
+    else await screenDo({ c: 'type', text: x.type });
+  } catch (e) { dictStop(); throw e; }     // a password box, a window that takes no typing
+  return { text: said, typed: true, did: 'yazıldı' };
+}
+
+// "… bir mail yaz": Claude writes it, Ada puts it where the cursor is
+async function doDraft({ ask, here }) {
+  const w = await voiceWinDo({ c: 'get' });
+  // without "buraya" only into a box that is being written in; otherwise Claude does the whole job
+  if (!here) { const f = await writingFocused(); if (!f) return { miss: true }; }
+  const out = await textClaude().ask(dictation.draftPrompt(ask, firstName()), 60000);
+  if (!out) throw new Error('Claude boş cevap verdi');
+  if (clip) clip.items = [{ text: out, at: Date.now() }, ...clip.items].slice(0, 20);
+  const now = await voiceWinDo({ c: 'get' }).catch(() => ({}));
+  const put = () => { clipboard.writeText(out); if (clip) clip.last = out; };
+  if (now.hwnd !== w.hwnd) { put(); return { say: 'Pencere değişti, taslağı panoya koydum', card: true }; }
+  const back = keepClipboard();
+  try { put(); await screenDo({ c: 'keys', keys: 'ctrl+v' }); await sleep(400); } finally { back(); }
+  undo.push('Taslak silindi', () => screenDo({ c: 'keys', keys: 'ctrl+z' }));
+  return { say: 'Taslak hazır · göndermeden önce oku' };
+}
+async function writingFocused() {
+  if (!voiceScreen) voiceScreen = new PsAsk('screen.ps1');
+  const r = await voiceScreen.ask({ c: 'focus' }, 3000).catch(() => null);
+  return !!(r && r.ok && r.edit);
+}
+
+// ---- music steps back while you talk, and comes back after
+const duck = { was: null, to: 0, off: null, cap: null, vain: 0, rest: 0 };
+function duckDown() {
+  clearTimeout(duck.off);
+  if (duck.was !== null || Date.now() < duck.rest || config.get().voiceDuck === false || !sysVol || !sysVol.state.available || sysVol.state.muted) return;
+  const m = media && media.active();
+  if (!((spotify && spotify.state && spotify.state.isPlaying) || (m && m.status === 'playing')) || sysVol.state.vol < 8) return;
+  duck.was = sysVol.state.vol;
+  duck.to = Math.max(4, Math.round(duck.was * 0.35));
+  sysVol.set(duck.to);
+  duck.cap = setTimeout(duckUp, 12000);
+}
+function duckUp() {
+  clearTimeout(duck.off);
+  clearTimeout(duck.cap);
+  if (duck.was === null) return;
+  // turned by hand meanwhile: that stays
+  if (Math.abs(sysVol.state.vol - duck.to) <= 1) sysVol.set(duck.was);
+  duck.was = null;
+}
+// the song's own words set it off twice in a row: leave the music alone for a while
+function duckSaw(useful) {
+  if (useful) { duck.vain = 0; return; }
+  if (duck.was !== null && ++duck.vain >= 2) { duck.vain = 0; duck.rest = Date.now() + 5 * 60000; duckUp(); }
 }
 
 let voiceConfirm = null;    // { run } waiting for "Evet"
@@ -1522,6 +1597,17 @@ const VOICE_DO = {
   },
   launch: ({ name }) => { if (!apps.launch(name, shell)) throw new Error(`${name} açılamadı`); return { say: `${name} açılıyor` }; },
   url: ({ url, name }) => { shell.openExternal(url); return { say: `${name} açılıyor` }; },
+  dictate: async () => {
+    if (!voiceOnNow) throw new Error('Dikte için bilgisayarda dinleme açık olmalı');
+    if (voice.proc && voice.proc.turn) throw new Error('Claude işini bitirsin, sonra başlayalım');
+    await voiceWinDo({ c: 'get' });
+    dictStop();
+    dict = { d: new dictation.Dictation(), timer: null };
+    dictWait();
+    send('island:voice', { dict: true });
+    return { say: 'Yazıyorum · bitince “dikteyi bitir” de' };
+  },
+  draft: (a) => doDraft(a),
   help: async () => {
     const [w, all] = await Promise.all([voiceWinDo({ c: 'get' }), voiceWinDo({ c: 'windows' })]).catch(() => [{}, {}]);
     const h = plus.helpFor(((all.items || []).find((x) => x[0] === w.hwnd) || [])[1]);
@@ -1646,6 +1732,7 @@ let followUntil = 0;        // right after an answer the name is not needed
 // direct: said on purpose (a tap on the phone); open: the name is not needed, but chat is still left out
 // device: the phone it came from
 async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
+  if (dict && !device) return dictate(said0, soon);
   const { named: byName, rest } = voiceIntents.addressed(said0);
   const named = byName || !!direct;
   let text = fixes.apply(rest || said0);
@@ -1737,7 +1824,7 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
     said.push(r.say);
     speak = speak || !!r.speak;
   }
-  if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask', 'help'].includes(a.do))) lastPlan = { plan };
+  if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask', 'help', 'dictate', 'draft'].includes(a.do))) lastPlan = { plan };
   const h = config.get().voiceSuggest !== false && !busy ? habits.saw(text, plan) : null;
   if (h) setTimeout(() => suggest(h), 3500);
   return { text, say: said.join(' · '), speak, card, ok, list };
@@ -2503,7 +2590,7 @@ const CALLS = {
     setLiveKey: (k) => { voice.setKey(k, 'live'); if (voiceOnNow) startLive(); return true; },
     ready: (on) => {
       voiceOnNow = !!on;
-      if (!on) { setTimeout(() => { if (aura && !voiceOnNow && !(voiceMcp && voiceMcp.active)) aura.close(); }, 1500); stopLive(); voiceEpoch++; followUntil = 0; if (!phone || !phone.clients.size) { voice.close(); coolVoice(); } return true; }
+      if (!on) { dictStop(); duckUp(); setTimeout(() => { if (aura && !voiceOnNow && !(voiceMcp && voiceMcp.active)) aura.close(); }, 1500); stopLive(); voiceEpoch++; followUntil = 0; if (!phone || !phone.clients.size) { voice.close(); coolVoice(); } return true; }
       const ok = !!(voice.key() || voice.key('live'));
       if (!ok) voiceOnNow = false;
       if (ok) {
@@ -2537,10 +2624,11 @@ const CALLS = {
       if (voiceIntents.isGhost(text)) { if (soon) return { wait: true }; heard(text, 'anlaşılmadı'); return { empty: true, heard: text.slice(0, 120) }; }
       try {
         const r = await voiceHandle(text, { busy, soon });
+        if (!soon || !r.wait) duckSaw(!(r.ignored || r.unnamed));
         if (r.wait) return r;
-        if (r.say && !r.off && !r.stop && !r.unnamed && !r.confirm) times.add({ kind: 'quick', hear: Math.min(hearTook.ms, Date.now() - spokeAt), first: Date.now() - spokeAt, total: Date.now() - spokeAt });
+        if (r.say && !r.typed && !r.off && !r.stop && !r.unnamed && !r.confirm) times.add({ kind: 'quick', hear: Math.min(hearTook.ms, Date.now() - spokeAt), first: Date.now() - spokeAt, total: Date.now() - spokeAt });
         if (soon && viaLive) live.consume(text);
-        heard(text, r.ignored ? 'bana söylenmemiş gibi, geçtim' : r.unnamed ? '“Ada” denmediği için bana söylenmedi saydım' : r.off ? 'dinleme kapatıldı' : r.stop ? 'durduruldu' : r.claude && busy ? 'sıraya alındı' : r.claude ? 'Claude\'a gönderildi' : r.confirm ? 'onay istendi' : r.say);
+        heard(text, r.ignored ? 'bana söylenmemiş gibi, geçtim' : r.unnamed ? '“Ada” denmediği için bana söylenmedi saydım' : r.typed ? r.did || 'boş geçti' : r.off ? 'dinleme kapatıldı' : r.stop ? 'durduruldu' : r.claude && busy ? 'sıraya alındı' : r.claude ? 'Claude\'a gönderildi' : r.confirm ? 'onay istendi' : r.say);
         return r;
       } catch (e) { heard(text, `olmadı: ${e.message}`); throw e; }
     },
@@ -2716,7 +2804,7 @@ const SETTABLE = {
   sound: 'bool', notifications: 'bool', desktopWatcher: 'bool', hideFullscreen: 'bool', sleepy: 'bool',
   albumColor: 'bool', glass: 'bool', visualizer: 'bool', media: 'bool', shortcuts: 'bool', clipboard: 'bool', translateLyrics: 'bool',
   weatherRest: 'bool', autoUpdate: 'bool', lowBattery: 'int', privacyDots: 'bool', deviceCards: 'bool', quickReply: 'int', calendarUrl: 'url', calendarReminder: 'int',
-  voiceAura: 'bool', voiceCursor: 'bool', voiceLight: 'bool', voiceMorning: 'bool', voiceSuggest: 'bool', studyItems: 'lines', voiceProjects: 'lines', boardFqbn: 'fqbn', voiceTalk: 'bool', voiceAuto: 'bool', voiceRisk: 'bool', voiceScreen: 'bool', voiceName: 'bool', voiceMic: 'label', voiceModel: ['auto', 'sonnet', 'haiku', 'opus', ''], wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
+  voiceAura: 'bool', voiceCursor: 'bool', voiceDuck: 'bool', voiceLight: 'bool', voiceMorning: 'bool', voiceSuggest: 'bool', studyItems: 'lines', voiceProjects: 'lines', boardFqbn: 'fqbn', voiceTalk: 'bool', voiceAuto: 'bool', voiceRisk: 'bool', voiceScreen: 'bool', voiceName: 'bool', voiceMic: 'label', voiceModel: ['auto', 'sonnet', 'haiku', 'opus', ''], wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
   soundPack: ['klasik', 'yumusak', 'mekanik', 'bit'],
   skin: ['slate', 'black', 'light', 'auto'], accent: ['deniz', 'gok', 'lila', 'mercan', 'fener', 'yosun', 'pembe', 'windows'],
   position: ['center', 'left', 'right'], display: 'display', scale: 'num', summaryTime: 'hm', classReminder: 'int', updateRepo: 'repo',
@@ -2876,6 +2964,8 @@ app.on('before-quit', () => {
   if (spotify) { spotify.stop(); spotify.closeAuthServer(); }
   if (watcher) watcher.stop();
   if (server) server.stop();
+  duckUp();
+  if (sysVol && sysVol.setTimer) sysVol.write(`set ${sysVol.pendingSet}`);
   if (texter) texter.stop();
   for (const v of coders.values()) v.close();
   if (boardJob) boardJob.stop();

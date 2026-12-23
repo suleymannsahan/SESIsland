@@ -173,3 +173,34 @@ test('hook: hızlı modda onay soruları kalır', () => {
   assert.ok(a.hooks.PreToolUse && a.hooks.UserPromptSubmit && !a.hooks.PermissionRequest);
   assert.ok(h.lightSettings(1, { risk: false, ask: true }).hooks.PermissionRequest);
 });
+
+const dic = require('../src/dictation');
+test('dikte: dolgu sözleri ve kendi kendini düzeltme', () => {
+  assert.equal(dic.clean('Eee, toplantı ııı yarın.'), 'Toplantı yarın.');
+  assert.equal(dic.clean('Toplantı perşembe, yok cuma günü.'), 'Toplantı cuma günü.');
+  assert.equal(dic.clean('Perşembe günü, pardon cuma günü saat beşte.'), 'Cuma günü saat beşte.');
+  assert.equal(dic.clean('Toplantı saat dörtte daha doğrusu beşte.'), 'Toplantı saat beşte.');
+  // ordinary uses stay as they are
+  for (const s of ['Bugün param yok.', 'Yok, gelmiyorum.', 'Hayır, bunu istemiyorum.', 'Bir şey söyledi.', 'Emmi geldi.', 'Şimdi evde kimse yok ama gelirim.']) assert.equal(dic.clean(s), s);
+});
+
+test('dikte: komutlar yazılmaz, yapılır', () => {
+  const d = new dic.Dictation();
+  assert.equal(d.take('Dikteyi başlat.'), null);
+  assert.deepEqual(d.take('Merhaba.'), { type: 'Merhaba.' });
+  assert.deepEqual(d.take('Nasılsın?'), { type: ' Nasılsın?' });
+  assert.deepEqual(d.take('Son cümleyi sil.'), { type: '\b'.repeat(10) });
+  assert.deepEqual(d.take('virgül'), { type: '\b,' });
+  assert.equal(d.take('Yeni satır.').keys, 'shift+enter');
+  assert.deepEqual(d.take("Chrome'u aç"), { type: "Chrome'u aç" });
+  assert.equal(d.take('Dikteyi bitir.').off, true);
+  assert.ok(!dic.isOff('dikteyi bitirince haber ver'));
+});
+
+test('dikte ve taslak: hangi cümle ne', () => {
+  assert.equal(one('dikteyi başlat').do, 'dictate');
+  assert.deepEqual([one('buraya hocaya gecikeceğimi anlatan kısa bir mail yaz').do, one('buraya hocaya gecikeceğimi anlatan kısa bir mail yaz').here], ['draft', true]);
+  assert.equal(one('arkadaşıma teşekkür eden bir mesaj yaz').here, false);
+  assert.equal(one('buraya merhaba yaz').do, 'type');
+  assert.equal(one('bana bir sunum yap'), null);
+});

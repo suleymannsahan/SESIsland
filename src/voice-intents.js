@@ -246,6 +246,9 @@ function one(input, ctx = {}) {
     || /^()projesinde\s+(.{4,})$/iu.exec(raw);   // "Ada projesinde": the name was taken for the assistant's
   if (pm && pm[1] === '') pm[1] = 'Ada';
   if (pm) return { do: 'project', name: clean(pm[1] || ''), text: clean(pm[2]) };
+  if (/^(?:dikteyi? (?:baslat|ac|et|yap)|dikte|dikte moduna? gec|(?:soylediklerimi|dediklerimi) yaz|yazmaya basla)$/.test(t)) return { do: 'dictate' };
+  const df = draftOf(raw);
+  if (df) return { do: 'draft', ...df };
   const tj = textJob(raw);
   if (tj) return { do: 'text', job: tj };
   pm = /^(?:sayfada|burada|bu sayfada)\s+(.{2,60}?)\s+(?:ara|bul)$/iu.exec(raw);
@@ -317,7 +320,7 @@ function plan(text, ctx) {
 
 // Actions that may start in the first short pause, before the sentence is surely over: their words are
 // complete by themselves and doing them early hurts nobody.
-const EARLY = new Set(['volume', 'mute', 'media', 'launch', 'pomodoro', 'ask', 'switch', 'bright', 'folder', 'page', 'url', 'timer', 'quit', 'theme', 'day', 'study', 'text', 'again', 'that', 'undo', 'help']);
+const EARLY = new Set(['volume', 'mute', 'media', 'launch', 'pomodoro', 'ask', 'switch', 'bright', 'folder', 'page', 'url', 'timer', 'quit', 'theme', 'day', 'study', 'text', 'again', 'that', 'undo', 'help', 'dictate']);
 // a button that sends, deletes or pays is not pressed before the sentence is surely over
 const HEAVY = /\b(?:sil|gonder|yolla|paylas|yayinla|ode|satin|siparis|onayla|kaldir|bosalt|teslim|cikis|kapat|delete|send|remove|post|publish|submit|pay|buy|order|sign out|log out)/;
 const early = (plan) => !!plan && plan.every((a) => EARLY.has(a.do) || (a.do === 'press' && a.button === 'left' && !HEAVY.test(fold(a.name))) || (a.do === 'window' && a.cmd !== 'close') || (a.do === 'keys' && !['ctrl+w', 'delete', 'enter', 'ctrl+x', 'ctrl+v'].includes(a.keys)));
@@ -382,4 +385,5 @@ const wantsWord = (text) => /\b(?:bit[a-z]*|tamamla[a-z]*|hazir ol[a-z]*|ol(?:un
 
 // at the end: voice-plus.js uses fold() from here
 let textJob = () => null;
-module.exports = { useTextJob: (f) => { textJob = f; }, sentence: stripPolite, isRestart, wantsWord, needsAll, instant, complete, plan, fold, isGhost, findApp, addressed, isStop, isOff, yesNo, early, forMe, simple, targetForms };
+let draftOf = () => null;
+module.exports = { useDraft: (f) => { draftOf = f; }, useTextJob: (f) => { textJob = f; }, sentence: stripPolite, isRestart, wantsWord, needsAll, instant, complete, plan, fold, isGhost, findApp, addressed, isStop, isOff, yesNo, early, forMe, simple, targetForms };
