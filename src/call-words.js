@@ -27,6 +27,7 @@ function callOf(text) {
   const t = strip(String(text || ''));
   const f = fold(t);
   if (/^(?:benimle )?(?:gorusme )?prova(?:si)? (?:yap(?:alim)?|baslat)$/.test(f)) return { who: '', goal: CHAT, practice: true };
+  if (/^(?:gorusme|konusma|arama) (?:kayitlari|gecmisi|dosyalari)(?:ni|mi|n?in klasorunu)? (?:ac|goster)$/.test(f)) return { who: '', goal: '', files: true };
   // the call has to be made too: that takes the screen, so Claude does it and hands the talk over (talk_for_me)
   if (/\bara(?:yip|yarak)?\b/.test(f) && /\b(?:yerime|konus|sohbet)\b/.test(f)) return null;
   if (/^(?:gorusmeyi (?:sen )?devral|gorusmeye (?:sen )?gir|gorusme(?:ler)?(?:i|imi|lerimi|leri)? (?:ac|goster)|(?:gorusme|konusma) (?:penceresini|asistanini) ac)$/.test(f)) return /devral$|gir$/.test(f) ? { who: '', goal: '' } : { who: '', goal: '', open: true };

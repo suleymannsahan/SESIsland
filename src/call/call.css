@@ -13,6 +13,8 @@ label { display: block; font-size: 14px; font-weight: 600; margin: 15px 0 6px; }
 input, textarea, select { font: inherit; width: 100%; padding: 10px 13px; border-radius: 11px; border: 1px solid var(--line); background: var(--field); color: var(--foam); }
 textarea { resize: vertical; min-height: 60px; display: block; } select { height: 44px; }
 ::placeholder { color: #7d8ea0; }
+.check { display: flex; align-items: center; gap: 10px; font-weight: 400; } .check input { width: 18px; height: 18px; flex: none; accent-color: #7cf0c0; }
+.head span { display: flex; gap: 18px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .box { border: 1px solid var(--line); background: var(--deep); border-radius: 13px; padding: 13px 16px; margin-top: 12px; }
 .box ol { padding-left: 20px; margin-top: 6px; color: var(--soft); font-size: 14px; } .box li + li { margin-top: 3px; } .box li b { color: var(--foam); }

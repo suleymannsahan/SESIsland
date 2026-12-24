@@ -1,6 +1,7 @@
 'use strict';
 // The window for calls and what happens around one: the sound goes back and forth between the window and
 // src/call.js, the report is kept (only on this computer) and told to the owner.
+const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
@@ -8,6 +9,25 @@ const { Call, reportText, isEcho, VOICES } = require('./call');
 const { duringCall, briefOf, briefWord, CHAT } = require('./call-words');
 
 const KEEP = 60;
+
+const two = (n) => String(n).padStart(2, '0');
+const clock = (ms) => `${two(Math.floor(ms / 60000))}:${two(Math.floor(ms / 1000) % 60)}`;
+/** one call as a text file anybody can open -> { name, text } */
+function callFile(c) {
+  const d = new Date(c.at);
+  const who = c.who || (c.practice ? 'Prova' : 'Görüşme');
+  const name = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())} ${who.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 50) || 'Görüşme'}.txt`;
+  const r = c.report;
+  const part = (h, l) => (l.length ? ['', h, ...l.map((x) => `- ${x}`)] : []);
+  const by = { them: c.practice ? 'Sen (prova)' : who, ada: 'Ada', owner: "Senden Ada'ya" };
+  const text = [
+    `${who} · ${d.toLocaleString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })}`,
+    `Süre: ${clock(c.ms)}`, ...(c.goal ? [`Konu: ${c.goal}`] : []),
+    '', 'ÖZET', r.ozet, ...part('SENDEN BEKLENEN', r.beklenenler), ...part('ÖĞRENİLENLER', r.ogrenilenler), ...part('AÇIK KALAN', r.acik),
+    '', 'KONUŞMA', ...c.lines.map((l) => `${l.t === undefined ? '' : `[${clock(Math.max(0, l.t))}] `}${by[l.from]}: ${l.text}`), '',
+  ].join('\r\n');
+  return { name, text };
+}
 
 class CallWindow {
   /** d: { store, config, liveKey(), ownerName(), tell(title, body), changed(on), diag() } */
@@ -34,8 +54,11 @@ class CallWindow {
       end: () => this.end(),
       finish: () => { if (this.call) this.call.finish('gone'); },
       now: () => { if (this.call) return this.call.hello(); return null; },
-      drop: (id) => { d.store.set({ calls: id === 'all' ? [] : this.list().filter((c) => c.id !== id) }); d.store.saveNow(); return this.list(); },
+      drop: (id) => { for (const c of this.list()) if ((id === 'all' || c.id === id) && c.file) shell.trashItem(path.join(d.folder, c.file)).catch(() => {}); d.store.set({ calls: id === 'all' ? [] : this.list().filter((c) => c.id !== id) }); d.store.saveNow(); return this.list(); },
       copy: (t) => clipboard.writeText(String(t).slice(0, 50000)),
+      echo: () => { if (this.call) { this.call.echo = true; d.diag('görüşme', 'kendi sesi süzülemedi, sözlerden ayıklanıyor'); } },
+      folder: () => this.openFolder(),
+      file: async (id) => { const c = this.list().find((x) => x.id === id); if (!c) throw new Error('Kayıt bulunamadı'); const f = path.join(d.folder, c.file || ''); if (!c.file || !fs.existsSync(f)) this.keep(c); const e = await shell.openPath(path.join(d.folder, c.file)); if (e) throw new Error(e); },
       cable: () => shell.openExternal('https://vb-audio.com/Cable/'),
     };
   }
@@ -66,6 +89,19 @@ class CallWindow {
     this.d.store.set({ mics: null });
     this.d.store.saveNow();
   }
+
+  /** the whole talk as a file in Belgeler, so it can be read without Ada */
+  keep(c) {
+    try {
+      const f = callFile(c);
+      fs.mkdirSync(this.d.folder, { recursive: true });
+      fs.writeFileSync(path.join(this.d.folder, f.name), `\ufeff${f.text}`);
+      c.file = f.name;
+    } catch (e) { this.d.diag('görüşme', `dosyaya yazılamadı: ${e.message}`); }
+  }
+  /** the calls from before there were files */
+  keepOld() { const old = this.list().filter((c) => !c.file && c.report); if (!old.length) return; old.forEach((c) => this.keep(c)); this.d.store.set({ calls: this.list() }); this.d.store.saveNow(); }
+  async openFolder() { fs.mkdirSync(this.d.folder, { recursive: true }); const e = await shell.openPath(this.d.folder); if (e) throw new Error(e); }
 
   list() { return d2(this.d.store.get().calls); }
   get on() { return !!this.call; }
@@ -145,7 +181,7 @@ class CallWindow {
     const language = o.language === 'en' ? 'en' : 'tr';
     const v = VOICES[language].some(([id]) => id === o.voice) ? o.voice : VOICES[language][0][0];
     const c = new Call({ key, voice: v, language, who: s(o.who, 120), goal: s(o.goal, 2000), facts: s(o.facts, 3000), owner: s(o.owner, 60), practice: !!o.practice });
-    this.d.store.set({ last: { owner: s(o.owner, 60), voice: v, language, out: s(o.out, 200) } });
+    this.d.store.set({ last: { owner: s(o.owner, 60), voice: v, language, out: s(o.out, 200), hear: o.hear !== false } });
     this.call = c;
     this.heardThem = '';
     c.on('audio', (d) => this.send({ audio: d }));
@@ -167,7 +203,8 @@ class CallWindow {
         this.d.tell('Görüşme olmadı', r.why === 'cancel' || r.why === 'closed' ? 'Vazgeçtim, seni yine dinliyorum.' : 'Kimse cevap vermedi.', false, true);
         return;
       }
-      const entry = { id: randomUUID(), at: Date.now() - r.ms, ms: r.ms, who: c.o.who, practice: c.o.practice, why: r.why, report: r.report, lines: r.lines.map(({ from, text }) => ({ from, text })) };
+      const entry = { id: randomUUID(), at: Date.now() - r.ms, ms: r.ms, who: c.o.who, goal: c.o.goal, practice: c.o.practice, why: r.why, report: r.report, lines: r.lines.map(({ from, text, at }) => ({ from, text, t: at - c.at })) };
+      this.keep(entry);
       this.d.store.set({ calls: [entry, ...this.list()].slice(0, KEEP) });
       this.d.store.saveNow();
       this.d.changed(null);
@@ -203,4 +240,4 @@ class CallWindow {
 }
 const d2 = (l) => (Array.isArray(l) ? l : []);
 
-module.exports = { CallWindow };
+module.exports = { CallWindow, callFile };

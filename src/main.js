@@ -1051,12 +1051,14 @@ function setupVoice() {
     liveKey: () => voice.key('live'),
     // an account name ("suleymannsahan") is not something to say to a person
     ownerName: () => { const n = String(config.get().userName || '').trim(); return /^\p{Lu}\p{Ll}+(?:\s\p{L}.*)?$/u.test(n) ? n : ''; },
+    folder: path.join(app.getPath('documents'), 'Ada Görüşmeleri'),
     mic: (args) => micDo(args),
     quiet: (on) => hushMusic(on),
     changed: (who) => send('island:voice', { call: who }),
     tell: (title, body, asks, here) => { note({ text: title, say: body, card: true, ok: !asks }); if (!here) phoneTell('', title, body.slice(0, 400), 'gorusme'); },
   });
   calls.giveBack();
+  calls.keepOld();
   times = new plus.Times(plusStore('voice-times', { list: [] }));
   fixes = new plus.Fixes(plusStore('voice-fixes', { list: [] }));
   habits = new plus.Habits(plusStore('voice-habits', { pairs: {} }));
@@ -1666,7 +1668,7 @@ const VOICE_DO = {
     send('island:voice', { dict: true });
     return { say: 'Yazıyorum · bitince “dikteyi bitir” de' };
   },
-  call: ({ who, goal, open, practice }, device) => { if (device) throw new Error('Bunu bilgisayarın başındayken söyle'); if (open) { calls.open(); return { say: 'Görüşmeler açık' }; } return calls.plan({ who, goal, practice }, lastHeard.text); },
+  call: async ({ who, goal, open, practice, files }, device) => { if (device) throw new Error('Bunu bilgisayarın başındayken söyle'); if (files) { await calls.openFolder(); return { say: 'Görüşme kayıtları açılıyor' }; } if (open) { calls.open(); return { say: 'Görüşmeler açık' }; } return calls.plan({ who, goal, practice }, lastHeard.text); },
   draft: (a) => doDraft(a),
   help: async () => {
     const [w, all] = await Promise.all([voiceWinDo({ c: 'get' }), voiceWinDo({ c: 'windows' })]).catch(() => [{}, {}]);

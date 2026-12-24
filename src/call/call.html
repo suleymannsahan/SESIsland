@@ -28,6 +28,7 @@
     </div>
     <label for="out">Ada'nın sesi nereye gitsin?</label>
     <select id="out"></select>
+    <label class="check"><input type="checkbox" id="hear" checked> Ada'nın söylediklerini ben de duyayım</label>
     <div id="cable" class="box" hidden>
       <b>Karşı tarafın Ada'yı duyması için sanal mikrofon gerekiyor</b>
       <ol>
@@ -42,7 +43,7 @@
     <div class="go"><button id="practice" class="quiet">Önce benimle prova yap</button><button id="start">Görüşmeyi başlat</button></div>
 
     <section id="past" hidden>
-      <div class="head"><h2>Görüşmeler</h2><button class="link" id="clear">Hepsini sil</button></div>
+      <div class="head"><h2>Görüşmeler</h2><span><button class="link" id="folder">Dosyaları aç</button><button class="link" id="clear">Hepsini sil</button></span></div>
       <ul id="list"></ul>
     </section>
   </main>
@@ -62,8 +63,9 @@
     <p id="rep-sum" class="lead"></p>
     <div id="rep-parts"></div>
     <details><summary>Konuşmanın tamamı</summary><div id="rep-lines" class="lines"></div></details>
-    <div class="go"><button id="rep-del" class="quiet">Sil</button><button id="rep-copy" class="line">Raporu kopyala</button><button id="rep-back">Tamam</button></div>
+    <div class="go"><button id="rep-del" class="quiet">Sil</button><button id="rep-file" class="line">Dosyayı aç</button><button id="rep-copy" class="line">Raporu kopyala</button><button id="rep-back">Tamam</button></div>
   </main>
+  <script src="echo.js"></script>
   <script src="call.js"></script>
 </body>
 </html>

@@ -279,7 +279,7 @@ class Call extends EventEmitter {
   /** our own voice coming back. Only possible in a rehearsal: in a call it goes into the cable, not the loudspeaker,
    *  and somebody who answers with our own words ("uygun") must be heard */
   own(text) {
-    if (!this.o.practice) return false;
+    if (!this.o.practice && !this.echo) return false;
     const n = words(text).length;      // one word is more likely an answer ("uygun") than an echo
     if (this.state === 'talk') return n > 1 && isEcho(text, this.saying);
     return n > 2 && this.state === 'listen' && Date.now() - (this.talked || 0) < 2500 && isEcho(text, this.last);

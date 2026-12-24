@@ -327,3 +327,24 @@ test('görüşme: hangi sözler görüşme demek', () => {
   // calling somebody takes the screen: Claude does it and hands the talk over
   assert.equal(one("WhatsApp'tan Ahmet'i ara benim yerime konuş"), null);
 });
+
+test('görüşme: kayıt dosyası', () => {
+  const Module = require('module'); const load = Module._load;
+  Module._load = function (n, ...a) { return n === 'electron' ? {} : load.call(this, n, ...a); };
+  const { callFile } = require('../src/call-window'); Module._load = load;
+  const f = callFile({ at: new Date(2026, 11, 24, 22, 5, 9).getTime(), ms: 65000, who: 'Ahmet: "proje"/x', goal: 'Rapor', report: { ozet: 'İyi.', beklenenler: ['Ara'], ogrenilenler: [], acik: [] }, lines: [{ from: 'them', text: 'Alo', t: -900 }, { from: 'ada', text: 'Merhaba', t: 61000 }] });
+  assert.equal(f.name, '2026-12-24 22.05.09 Ahmet projex.txt');
+  assert.match(f.text, /Süre: 01:05/); assert.match(f.text, /SENDEN BEKLENEN\r\n- Ara/); assert.match(f.text, /\[00:00\] Ahmet.*Alo\r\n\[01:01\] Ada: Merhaba/); assert.ok(!f.text.includes('ÖĞRENİLENLER'));
+  assert.equal(one('görüşme kayıtlarını aç').files, true);
+});
+
+test('görüşme: hoparlöre verilen kendi sesini ayıklar', () => {
+  const { Echo } = require('../src/call/echo');
+  const e = new Echo(); const N = 16000 * 8; let r = 7; const rnd = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x3fffffff - 1; };
+  const me = Float32Array.from({ length: N }, (_, i) => rnd() * 0.2 * Math.abs(Math.sin(i / 3000)));
+  const them = Float32Array.from({ length: N }, (_, i) => (i > 80000 && i < 110000 ? Math.sin(i / 9) * 0.1 : 0));
+  const cap = Float32Array.from({ length: N }, (_, i) => (i > 1500 ? me[i - 1500] * 0.8 : 0) + them[i]);
+  let mine = 0; let theirs = 0;
+  for (let i = 0; i + 1024 <= N; i += 1024) { const o = e.run(cap.subarray(i, i + 1024), me.subarray(i, i + 1024)); const s = o.reduce((a, v) => a + v * v, 0); if (i > 50000 && i < 78000) mine += s; if (i > 82000 && i < 108000) theirs += s; }
+  assert.ok(e.ok); assert.ok(mine < 0.01, `kendi sesi kaldı: ${mine}`); assert.ok(theirs > 100, `karşı taraf kayboldu: ${theirs}`);
+});

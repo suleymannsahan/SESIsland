@@ -51,7 +51,7 @@ async function refresh() {
   info = await ask('info');
   const l = info.last;
   if (!$('owner').value) $('owner').value = l.owner || '';
-  if (!goes) $('language').value = l.language || 'tr';
+  if (!goes) { $('language').value = l.language || 'tr'; $('hear').checked = l.hear !== false; }
   voices();
   past();
 }
@@ -73,20 +73,30 @@ async function listenTo(practice) {
   return s;
 }
 async function openSound({ practice, out }) {
-  const a = { practice, next: 0, playing: new Set(), flushed: false, got: 0, mic: null };
+  const a = { practice, next: 0, playing: new Set(), mine: new Set(), flushed: false, got: 0, mic: null };
   a.stream = await listenTo(practice);
   try {
     a.in = new AudioContext({ sampleRate: RATE_IN });
-    a.node = a.in.createScriptProcessor(1024, 1, 1);
+    // Ada's voice for the owner's ears. It comes back with the computer's sound, so the same samples go to the
+    // filter next to it (second channel) and are taken out again before anything is written down.
+    a.ears = a.in.createGain();
+    a.ears.gain.value = practice || !$('hear').checked ? 0 : 1;
+    a.ears.connect(a.in.destination);
+    const both = a.in.createChannelMerger(2);
+    a.ears.connect(both, 0, 1);
+    a.echo = new Echo();
+    a.node = a.in.createScriptProcessor(1024, 2, 1);
     a.node.onaudioprocess = (e) => {
-      const d = e.inputBuffer.getChannelData(0);
+      const d = a.echo.run(e.inputBuffer.getChannelData(0), e.inputBuffer.getChannelData(1));
+      if (!a.told && !a.echo.ok && a.echo.played > 5 * RATE_IN) { a.told = true; ask('echo').catch(() => {}); }
       const o = new Int16Array(d.length);
       let sum = 0;
       for (let i = 0; i < d.length; i++) { o[i] = Math.max(-1, Math.min(1, d[i])) * 32767; sum += d[i] * d[i]; }
       call.pcm(o.buffer);
       if ($('orb').dataset.s === 'listen') $('orb').style.setProperty('--v', Math.min(1, Math.sqrt(sum / d.length) * 9).toFixed(2));
     };
-    a.in.createMediaStreamSource(new MediaStream(a.stream.getAudioTracks())).connect(a.node);
+    a.in.createMediaStreamSource(new MediaStream(a.stream.getAudioTracks())).connect(both, 0, 0);
+    both.connect(a.node);
     a.node.connect(a.in.destination);
     a.out = new AudioContext({ sampleRate: RATE_OUT });
     if (!practice) {
@@ -127,6 +137,16 @@ function play(buf) {
   a.got = Date.now();
   s.onended = () => { a.playing.delete(s); $('orb').style.setProperty('--v', Math.min(1, Math.sqrt(sum / n) * 6).toFixed(2)); drained(a); };
   s.start(at);
+  if (a.ears.gain.value) {
+    const m = a.in.createBufferSource();
+    m.buffer = b;
+    m.connect(a.ears);
+    a.heard = Math.max(a.in.currentTime + 0.06, a.heard || 0);
+    m.start(a.heard);
+    a.heard += b.duration;
+    a.mine.add(m);
+    m.onended = () => a.mine.delete(m);
+  }
 }
 // everything was played: right away when the voice said it was all, otherwise when nothing more comes
 function drained(a) {
@@ -138,6 +158,9 @@ function hush() {
   if (!au) return;
   for (const s of au.playing) { s.onended = null; try { s.stop(); } catch { /* not started */ } }
   au.playing.clear();
+  for (const s of au.mine) { s.onended = null; try { s.stop(); } catch { /* not started */ } }
+  au.mine.clear();
+  au.heard = 0;
   au.next = 0;
   au.flushed = false;
   clearTimeout(au.wait);
@@ -158,7 +181,7 @@ async function mine(on) {
 async function begin(practice) {
   if (goes) return '';
   $('msg').textContent = '';
-  const o = { who: $('who').value.trim(), owner: $('owner').value.trim(), goal: $('goal').value.trim(), facts: $('facts').value.trim(), language: $('language').value, voice: $('voice').value, out: $('out').value, practice: !!practice };
+  const o = { who: $('who').value.trim(), owner: $('owner').value.trim(), goal: $('goal').value.trim(), facts: $('facts').value.trim(), language: $('language').value, voice: $('voice').value, out: $('out').value, hear: $('hear').checked, practice: !!practice };
   const miss = !o.owner ? ['owner', 'Adını yaz: Ada kimin adına konuştuğunu söyleyecek.'] : !o.goal ? ['goal', 'Ada\'nın ne konuşacağını yaz.'] : !practice && !o.out ? ['out', 'Önce sanal mikrofonu kur ya da bir ses çıkışı seç. İstersen kurmadan prova yapabilirsin.'] : null;
   if (miss) { $('msg').textContent = miss[1]; $(miss[0]).focus(); return miss[1]; }
   goes = true;
@@ -268,6 +291,8 @@ $('tell').onsubmit = (e) => { e.preventDefault(); const t = $('tell-text').value
 $('clear').onclick = async () => { if ($('clear').dataset.sure) { info.calls = await ask('drop', 'all'); past(); } else { $('clear').dataset.sure = 1; $('clear').textContent = 'Emin misin? Hepsini sil'; setTimeout(() => { delete $('clear').dataset.sure; $('clear').textContent = 'Hepsini sil'; }, 4000); } };
 $('rep-del').onclick = async () => { info.calls = await ask('drop', open.id); past(); show('prep'); };
 $('rep-copy').onclick = async () => { await ask('copy', plain(open)); $('rep-copy').textContent = 'Kopyalandı'; };
+$('rep-file').onclick = () => ask('file', open.id).catch((e) => { $('rep-when').textContent = e.message; });
+$('folder').onclick = () => ask('folder').catch(() => {});
 $('rep-back').onclick = () => show('prep');
 navigator.mediaDevices.addEventListener('devicechange', () => { if (!goes) devices(); });
 const ready = (async () => { await refresh(); await devices(); fill(await ask('waiting')); })();
