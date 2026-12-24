@@ -180,7 +180,7 @@ class CallWindow {
     const s = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
     const language = o.language === 'en' ? 'en' : 'tr';
     const v = VOICES[language].some(([id]) => id === o.voice) ? o.voice : VOICES[language][0][0];
-    const c = new Call({ key, voice: v, language, who: s(o.who, 120), goal: s(o.goal, 2000), facts: s(o.facts, 3000), owner: s(o.owner, 60), practice: !!o.practice });
+    const c = new Call({ key, voice: v, language, who: s(o.who, 120), goal: s(o.goal, 2000), facts: s(o.facts, 3000), owner: s(o.owner, 60), practice: !!o.practice, style: this.d.style ? this.d.style(s(o.who, 120)) : [] });
     this.d.store.set({ last: { owner: s(o.owner, 60), voice: v, language, out: s(o.out, 200), hear: o.hear !== false } });
     this.call = c;
     this.heardThem = '';

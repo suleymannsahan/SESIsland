@@ -329,3 +329,5 @@ textarea { width: 100%; height: auto; flex: none; font: inherit; line-height: 1.
 .more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .more[open] > .card { margin-top: 12px; }
 body.searching .more > summary { display: none; }
+
+.yt-code { font: 700 22px/1 ui-monospace, Consolas, monospace; letter-spacing: .14em; padding: 9px 16px; border-radius: 10px; background: var(--raised); }

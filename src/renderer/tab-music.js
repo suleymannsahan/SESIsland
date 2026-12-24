@@ -1,6 +1,6 @@
 'use strict';
 /* global Ada, ada */
-// Music tab (Spotify): now playing, controls, volume, lyrics (+ translation), playlists, devices.
+// Music tab (Spotify or YouTube Music, whichever is chosen in Settings; 'spotify' below means that account): now playing, controls, volume, lyrics (+ translation), playlists, devices.
 (() => {
   const { S, ui, I, esc, mmss, island } = Ada;
   const m = {
@@ -26,9 +26,13 @@
 
   // ------------------------------------------------------------ sources: Spotify + Windows media
   const spConnected = () => !!(S.music && S.music.connected);
+  const yt = () => !!(S.music && S.music.app === 'ytmusic');
+  const appName = () => (S.music && S.music.appName) || 'Spotify';
+  // the account's own program also shows up in Windows; once is enough
+  const own = (x) => (yt() ? x.ytmusic || (!!track() && x.title === track().name && !/^(?:Chrome|Edge|Firefox|Brave|Opera|Vivaldi)$/.test(x.app)) : x.spotify);
   const media = () => S.mods.media || { available: false, sessions: [], current: '' };
   // with Spotify connected its own (richer) view is used, so the Spotify app's Windows session is skipped
-  const mediaList = () => (media().sessions || []).filter((x) => !(spConnected() && x.spotify));
+  const mediaList = () => (media().sessions || []).filter((x) => !(spConnected() && own(x)));
   function source() {
     const list = mediaList();
     if (m.src === 'spotify' && spConnected()) return 'spotify';
@@ -118,7 +122,7 @@
         </div>
         ${t.episode ? '' : `<div class="np-acts">
           <button class="ic like ${p.liked ? 'on' : ''}" data-act="m:like" title="${p.liked ? 'Beğenilenlerden çıkar' : 'Beğen'}" aria-pressed="${!!p.liked}">${p.liked ? I.liked : I.heart}</button>
-          <button class="ic sm add ${m.sub === 'add' ? 'on' : ''}" data-act="m:sub" data-id="add" title="Playliste ekle">${I.plus}</button>
+          ${yt() ? '' : `<button class="ic sm add ${m.sub === 'add' ? 'on' : ''}" data-act="m:sub" data-id="add" title="Playliste ekle">${I.plus}</button>`}
         </div>`}
       </div>
       <div class="seek">
@@ -175,7 +179,7 @@
       const t = track();
       rows.push(`<button class="li ${cur === 'spotify' ? 'on' : ''}" data-act="m:src" data-id="spotify">
         ${t && t.coverSmall ? `<img class="li-art" src="${esc(t.coverSmall)}" alt="">` : `<span class="li-art dev">${I.note}</span>`}
-        <span class="li-name">${esc(t ? t.name : 'Spotify')}<small>Spotify${t ? ' · ' + esc(t.artists) : ''}</small></span>
+        <span class="li-name">${esc(t ? t.name : appName())}<small>${appName()}${t ? ' · ' + esc(t.artists) : ''}</small></span>
         <span class="li-meta">${p && p.isPlaying ? 'çalıyor' : ''}</span></button>`);
     }
     for (const x of list) {
@@ -187,7 +191,7 @@
     if (!rows.length) {
       return `<div class="sub"><p class="hint">${media().available === false && media().error ? 'Windows medya bilgisine ulaşılamadı.' : 'Şu an hiçbir uygulamada medya yok. YouTube, VLC ya da başka bir oynatıcıda bir şey başlat, burada görünür.'}</p></div>`;
     }
-    const tip = spConnected() ? '' : `<p class="hint mini">Spotify'ı bağlarsan arama, playlistler ve playliste ekleme de açılır. <button class="btn-text sm" data-act="settings" data-id="spotify">Bağla</button></p>`;
+    const tip = spConnected() ? '' : `<p class="hint mini">Spotify'ı ya da YouTube Music'i bağlarsan arama ve listelerin de burada açılır. <button class="btn-text sm" data-act="settings" data-id="spotify">Bağla</button></p>`;
     return `<div class="sub list">${rows.join('')}${tip}</div>`;
   }
 
@@ -208,7 +212,8 @@
     const hasTrack = sp ? !!track() : !!msess();
     let sub = m.sub;
     if ((sub === 'lyrics' || sub === 'add') && !hasTrack) sub = spConnected() ? 'playlists' : 'sources';
-    if (sub === 'add' && !sp) sub = 'lyrics';
+    if (sub === 'add' && (!sp || yt())) sub = 'lyrics';
+    if (sub === 'devices' && yt()) sub = 'playlists';
     if (!spConnected() && ['search', 'playlists', 'devices', 'add'].includes(sub)) sub = hasTrack ? 'lyrics' : 'sources';
     return sub;
   }
@@ -220,7 +225,7 @@
     const hasTrack = sp ? !!track() : !!msess();
     const canTranslate = sp && sub === 'lyrics' && hasTrack && (m.lyr.status === 'synced' || m.lyr.status === 'plain');
     const many = mediaList().length + (spConnected() ? 1 : 0) > 1 || !spConnected();
-    return `<div class="segs">${hasTrack ? b('lyrics', 'Sözler') : ''}${spConnected() ? b('search', 'Ara') + b('playlists', 'Listeler') + b('devices', 'Cihazlar') : ''}${many ? b('sources', 'Kaynaklar') : ''}
+    return `<div class="segs">${hasTrack ? b('lyrics', 'Sözler') : ''}${spConnected() ? b('search', 'Ara') + b('playlists', 'Listeler') + (yt() ? '' : b('devices', 'Cihazlar')) : ''}${many ? b('sources', 'Kaynaklar') : ''}
       ${canTranslate ? `<button class="seg tr ${m.trans.on ? 'on' : ''}" data-act="m:translate" title="Sözleri Türkçeye çevir">${m.trans.loading ? '…' : 'TR'}</button>` : ''}
     </div>`;
   }
@@ -237,7 +242,8 @@
     if (sub === 'playlists') {
       const items = m.lists.playlists;
       if (!items) return '<div class="sub"></div>';
-      const liked = `<button class="li ${/:collection$/.test(ctx) ? 'on' : ''}" data-act="m:playLiked"><span class="li-art liked-art">${I.liked}</span><span class="li-name">Beğenilen şarkılar</span><span class="li-meta">${/:collection$/.test(ctx) ? 'çalıyor' : ''}</span></button>`;
+      const isLiked = /:collection$|^yt:list:LM$/.test(ctx);
+      const liked = `<button class="li ${isLiked ? 'on' : ''}" data-act="m:playLiked"><span class="li-art liked-art">${I.liked}</span><span class="li-name">Beğenilen şarkılar</span><span class="li-meta">${isLiked ? 'çalıyor' : ''}</span></button>`;
       const rows = items.map((pl) => `
         <button class="li ${ctx === pl.uri ? 'on' : ''}" data-act="m:playContext" data-id="${esc(pl.uri)}">
           ${pl.cover ? `<img class="li-art" src="${esc(pl.cover)}" alt="">` : '<span class="li-art"></span>'}
@@ -258,7 +264,8 @@
   }
 
   function searchBody() {
-    if (!m.q.trim()) return '<div class="sub"><p class="hint">Şarkı, sanatçı, albüm ya da playlist ara.</p></div>';
+    if (yt() && !S.music.canSearch) return '<div class="sub"><p class="hint">Şarkı aramak için ücretsiz bir arama anahtarı gerekiyor. Listelerin anahtarsız da çalışır.</p><p class="hint"><button class="btn-allow sm" data-act="settings" data-id="spotify">Anahtar ekle</button></p></div>';
+    if (!m.q.trim()) return `<div class="sub"><p class="hint">${yt() ? 'Şarkı ya da sanatçı ara.' : 'Şarkı, sanatçı, albüm ya da playlist ara.'}</p></div>`;
     if (m.searching && !m.results) return '<div class="sub"><p class="hint">Aranıyor…</p></div>';
     const r = m.results || { tracks: [], albums: [], playlists: [] };
     if (!r.tracks.length && !r.albums.length && !r.playlists.length) return `<div class="sub"><p class="hint">"${esc(m.q)}" için sonuç yok.</p></div>`;
@@ -267,7 +274,7 @@
       <button class="li ${cur === x.uri ? 'on' : ''}" data-act="m:playTrack" data-id="${esc(x.uri)}" data-album="${esc(x.albumUri)}">
         ${x.cover ? `<img class="li-art" src="${esc(x.cover)}" alt="">` : '<span class="li-art"></span>'}
         <span class="li-name">${esc(x.name)}<small>${esc(x.artists)}</small></span>
-        <span class="li-meta">${mmss(x.duration)}</span>
+        <span class="li-meta">${x.duration ? mmss(x.duration) : ''}</span>
       </button>`).join('');
     const ctx = (arr, kind) => arr.map((x) => `
       <button class="li" data-act="m:playContext" data-id="${esc(x.uri)}">
@@ -324,15 +331,15 @@
     const x = src === 'spotify' ? null : msess();
     if (!spConnected() && !x) {
       return `<div class="m-empty">
-        <p><b>Spotify'ı bağla</b>, çalan şarkıyı, playlistlerini ve sözleri buradan yönet. Bağlamasan da YouTube, VLC gibi uygulamalarda çalanlar burada görünür.</p>
-        <button class="btn-allow" data-act="settings" data-id="spotify">Spotify'ı bağla</button>
+        <p><b>Spotify'ı ya da YouTube Music'i bağla</b>, çalan şarkıyı, listelerini ve sözleri buradan yönet. Bağlamasan da YouTube, VLC gibi uygulamalarda çalanlar burada görünür.</p>
+        <button class="btn-allow" data-act="settings" data-id="spotify">Hesap bağla</button>
       </div>`;
     }
     const left = x ? mediaLeftHtml(x) : track()
       ? leftHtml()
-      : `<div class="m-empty"><p>Şu an bir şey çalmıyor. Sağdan bir şarkı ara ya da bir playlist seç; Spotify kapalıysa ben açarım.</p></div>${volHtml()}`;
-    const searchBox = curSub() === 'search'
-      ? `<input type="text" class="m-search" data-msearch="1" placeholder="Ara: şarkı, sanatçı, albüm" spellcheck="false" autocomplete="off" aria-label="Spotify'da ara">`
+      : `<div class="m-empty"><p>Şu an bir şey çalmıyor. Sağdan bir şarkı ara ya da bir liste seç; ${appName()} kapalıysa ben açarım.</p></div>${volHtml()}`;
+    const searchBox = curSub() === 'search' && !(yt() && !S.music.canSearch)
+      ? `<input type="text" class="m-search" data-msearch="1" placeholder="${yt() ? 'Ara: şarkı, sanatçı' : 'Ara: şarkı, sanatçı, albüm'}" spellcheck="false" autocomplete="off" aria-label="${appName()} içinde ara">`
       : '';
     return `<div class="m-grid">
       <div class="m-left" data-region="m-left">${left}</div>
@@ -488,6 +495,7 @@
     m.q = v;
     clearTimeout(m.searchTimer);
     if (!v.trim()) { m.results = null; m.searching = false; return Ada.render(); }
+    if (yt() && v.trim().length < 3) return;
     m.searchTimer = setTimeout(async () => {
       const q = m.q;
       m.searching = true;
@@ -498,7 +506,7 @@
       if (r.ok) m.results = r.result;
       else Ada.toast({ kind: 'error', text: r.error });
       Ada.render();
-    }, 320);
+    }, yt() ? 1100 : 320);          // YouTube gives a hundred searches a day: wait until the typing is over
   }
 
   async function play(name, arg, label) {
@@ -653,6 +661,9 @@
     },
     onMusic() {
       const t = track();
+      const app = (S.music && S.music.app) || '';
+      if (m.app !== undefined && m.app !== app) { m.lists = { playlists: null, devices: null, loading: null, error: '' }; m.results = null; m.q = ''; }
+      m.app = app;
       if (source() !== 'spotify') return;
       if (t && m.lyr.trackId !== t.id) {
         m.lyr = { trackId: t.id, status: 'loading', lines: [] };
@@ -678,14 +689,14 @@
       if (ev.type !== 'spotify-launch') return;
       if (ev.stage === 'opening') {
         Ada.showCard({ key: 'sp-open', status: 'music', sticky: true,
-          html: `<div class="card-head"><span class="spin" aria-hidden="true"></span><span class="proj">Spotify açılıyor…</span></div>
+          html: `<div class="card-head"><span class="spin" aria-hidden="true"></span><span class="proj">${esc(ev.app || 'Spotify')} açılıyor…</span></div>
                  <p class="msg">Hazır olunca istediğin şarkıyı başlatacağım.</p>` });
       } else if (ev.stage === 'playing') {
         Ada.showCard({ key: 'sp-ok', status: 'music', until: Date.now() + 3500,
-          html: `<div class="card-head"><span class="glyph" data-s="done"></span><span class="proj">Spotify açıldı</span><span class="what">${esc(ev.device || '')} üzerinde çalıyor</span></div>` });
+          html: `<div class="card-head"><span class="glyph" data-s="done"></span><span class="proj">${esc(ev.app || 'Spotify')} açıldı</span><span class="what">${esc(ev.device || '')} üzerinde çalıyor</span></div>` });
       } else {
         Ada.showCard({ key: 'sp-fail', status: 'error', until: Date.now() + 7000,
-          html: `<div class="card-head"><span class="glyph" data-s="waiting"></span><span class="proj">Spotify</span><span class="what">başlatılamadı</span></div>
+          html: `<div class="card-head"><span class="glyph" data-s="waiting"></span><span class="proj">${esc(ev.app || 'Spotify')}</span><span class="what">başlatılamadı</span></div>
                  <p class="msg">${esc(ev.error || '')}</p>` });
       }
     },

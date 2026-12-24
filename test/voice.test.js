@@ -348,3 +348,63 @@ test('görüşme: hoparlöre verilen kendi sesini ayıklar', () => {
   for (let i = 0; i + 1024 <= N; i += 1024) { const o = e.run(cap.subarray(i, i + 1024), me.subarray(i, i + 1024)); const s = o.reduce((a, v) => a + v * v, 0); if (i > 50000 && i < 78000) mine += s; if (i > 82000 && i < 108000) theirs += s; }
   assert.ok(e.ok); assert.ok(mine < 0.01, `kendi sesi kaldı: ${mine}`); assert.ok(theirs > 100, `karşı taraf kayboldu: ${theirs}`);
 });
+
+// ---------------------------------------------------------------- getting better with use
+const growJs = require('../src/voice-grow');
+const memStore = (d) => ({ d, get() { return this.d; }, set(p) { this.d = { ...this.d, ...p }; return this.d; }, saveNow() {} });
+const CTX = { apps: ['Google Chrome', 'WhatsApp', 'Spotify'] };
+
+test('öğrenme: aynı iş, başka sözler', () => {
+  const same = (a, b) => growJs.sig(a) && growJs.sig(a) === growJs.sig(b);
+  assert.ok(same("WhatsApp'a gir", "WhatsApp'ı açsana")); assert.ok(same('Laboratuvarlara gir', 'laboratuvarları açar mısın'));
+  assert.ok(!same('Spotify aç', 'Spotify kapat')); assert.ok(!same('ikinci videoyu aç', 'üçüncü videoyu aç'));
+  assert.equal(growJs.sig("Chrome'u açma"), ''); assert.equal(growJs.sig('hava nasıl'), '');
+  const l = new (require('../src/voice-memory').Learned)(memStore({ list: [] }));
+  const steps = [{ do: 'press', name: 'Laboratuvarlar', button: 'left', count: 1 }];
+  l.learn('Laboratuvarlara gir', steps); assert.equal(l.ready('laboratuvarları aç'), null);
+  l.learn('laboratuvarları aç', steps); assert.deepEqual(l.ready('Laboratuvarlar sayfasını açsana'), l.list()[0].steps);
+});
+
+test('öğrenme: kalıcı istekler', () => {
+  const p = new growJs.Prefs(memStore({ list: [] }));
+  assert.equal(growJs.Prefs.teach("Ahmet'le konuş"), null); assert.equal(growJs.Prefs.teach('10 dakika sonra çayı hatırlat'), null);
+  p.add(growJs.Prefs.teach('Bundan sonra daha kısa cevap ver')); p.add(growJs.Prefs.teach("Ahmet'le daha samimi konuş")); p.add(growJs.Prefs.teach('görüşmelerde kısa cümleler kur'));
+  assert.match(p.hint(), /daha kısa cevap ver/); assert.ok(!p.hint().includes('samimi'));
+  assert.deepEqual(p.style('Ahmet Yılmaz'), ['kısa cümleler kur', 'daha samimi konuş']); assert.deepEqual(p.style('Ayşe'), ['kısa cümleler kur']);
+  assert.ok(p.undo()); assert.equal(p.list().length, 2);
+  assert.match(callJs.systemPrompt({ owner: 'Emre', who: 'Ahmet', goal: 'x', facts: '', style: p.style('Ahmet') }), /daha samimi konuş/);
+});
+
+test('öğrenme: günlük bakış yalnızca güvenli ve gerçekten söylenmiş komutları alır', async () => {
+  const g = new growJs.Grow(memStore({ log: [], made: [], last: 0, news: [] }));
+  for (const t of ['Okulun sitesini aç', 'Ortalığı biraz sessizleştir', 'Masaüstündeki dosyaları sil', 'Bunu bir yere aç']) g.saw({ text: t, ms: 6000 });
+  assert.ok(g.due());
+  const j = { komutlar: [
+    { soz: 'Okulun sitesini aç', adimlar: ["ktu.edu.tr'yi aç"] }, { soz: 'Ortalığı biraz sessizleştir', adimlar: ['sesi 20 yap'] },
+    { soz: 'Masaüstündeki dosyaları sil', adimlar: ['dosyaları sil'] }, { soz: 'Bunu bir yere aç', adimlar: ["Chrome'u aç"] },
+    { soz: 'Hiç söylenmedi aç', adimlar: ["Chrome'u aç"] }, { soz: 'Okulun sitesini aç', adimlar: ['bilgisayarı kapat'] },
+  ] };
+  let seen = '';
+  const added = await g.review(async (p) => { seen = p; return '```json\n' + JSON.stringify(j) + '\n```'; }, CTX);
+  assert.deepEqual(added.map((x) => x.text), ['Okulun sitesini aç', 'Ortalığı biraz sessizleştir']);
+  assert.ok(!seen.includes('dosyaları sil')); assert.ok(!g.due());
+  assert.equal(g.match('okulun sitesine gir').steps[0], "ktu.edu.tr'yi aç"); assert.ok(g.undo()); assert.equal(g.match('okulun sitesine gir'), null);
+  assert.deepEqual(g.news(), ['Ortalığı biraz sessizleştir']); assert.deepEqual(g.news(), []);
+  assert.deepEqual(g.take('bozuk', [], CTX), []);
+});
+
+test('YouTube Music: durum ve komutlar', async () => {
+  const { YtMusic } = require('../src/ytmusic');
+  const sent = [];
+  const y = new YtMusic(require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'yt')), null, { fetch: async (u, o) => { sent.push([u.replace(/^.*\/api\/v1/, ''), o.body && JSON.parse(o.body)]); return { ok: true, status: 204 }; } });
+  y.token = 't';
+  const songs = []; let n = 0; y.on('track', (t) => songs.push(t)); y.on('state', () => { n++; });
+  const s = { player: { trackState: 1, videoProgress: 10, volume: 50, queue: { repeatMode: 2, shuffleEnabled: true } }, video: { id: 'abc', title: 'Kuzu &amp; Kuzu', author: 'Tarkan - Topic', likeStatus: 2, durationSeconds: 200, thumbnails: [] }, playlistId: 'PL1' };
+  y.take(s); y.take({ ...s, player: { ...s.player, videoProgress: 10.4 } }); assert.equal(n, 1);
+  assert.deepEqual([songs[0].name, songs[0].artists, y.state.repeat, y.state.liked, y.state.progress], ['Kuzu & Kuzu', 'Tarkan', 'track', true, 10000]);
+  await y.action('playTrack', { uri: 'yt:video:zzz' }); await y.action('toggle');
+  assert.deepEqual(sent, [['/command', { command: 'changeVideo', data: { videoId: 'zzz', playlistId: 'RDAMVMzzz' } }], ['/command', { command: 'playPause' }]]);
+  assert.equal(y.state.isPlaying, false);
+  await assert.rejects(() => y.action('playContext', { uri: 'spotify:playlist:1' }));
+  assert.deepEqual([one("YouTube Music'ten Tarkan çal").do, one("YouTube Music'ten Tarkan çal").q], ['song', 'Tarkan']);
+});

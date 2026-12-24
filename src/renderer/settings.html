@@ -30,7 +30,7 @@
     <a href="#takvim" data-ic="cal"><i></i>Takvim</a>
 
     <span class="grp">Bağlantılar</span>
-    <a href="#spotify" data-ic="note"><i></i>Spotify</a>
+    <a href="#spotify" data-ic="note"><i></i>Müzik</a>
     <a href="#hava" data-ic="cloud"><i></i>Hava durumu</a>
     <a href="#eklentiler" data-ic="puzzle"><i></i>Eklentiler</a>
 
@@ -259,8 +259,17 @@
         <p id="sc-msg" class="msg" role="status"></p>
       </div>
       <div class="card">
+        <div class="card-h"><h2>Kendini geliştirme</h2><span class="spacer"></span><button id="gr-now" class="ghost sm">Şimdi bak</button></div>
+        <label class="toggle"><input type="checkbox" id="opt-voiceGrow"><span>Komutlarımdan öğren <em>Günde bir kez, bilgisayar boştayken son cümlelerini Claude'a gösterir ve sık söylediklerini hazır komuta çevirir. Silme, gönderme ve ödeme hazır komut olmaz. Az miktarda Claude hakkı harcar.</em></span></label>
+        <p class="f-l">Hazır hale getirdiklerim</p>
+        <div id="gr-list" class="heard"></div>
+        <p class="f-l">Hep hatırladıklarım</p>
+        <p class="fine">“Bundan sonra kısa cevap ver” ya da “Ahmet'le daha samimi konuş” de, burada görünür.</p>
+        <div id="pf-list" class="heard"></div>
+      </div>
+      <div class="card">
         <h2>Öğrendiklerim</h2>
-        <p class="fine">Ekranda yaptığım işlerin yolu. Aynı işi iki kez aynı yoldan yapınca, sonrakinde Claude'u beklemeden kendim yaparım. Yanlışsa “öyle değil” de. Yazılan metinler saklanmaz.</p>
+        <p class="fine">Ekranda yaptığım işlerin yolu. Aynı işi iki kez aynı yoldan yapınca, sonrakinde Claude'u beklemeden kendim yaparım. Aynı işi başka sözlerle istesen de tanırım. Yanlışsa “öyle değil” de. Yazılan metinler saklanmaz.</p>
         <div id="ln-list" class="heard"></div>
       </div>
       <div class="card">
@@ -439,8 +448,65 @@
 
     <!-- ================================================= Spotify -->
     <section id="spotify" aria-labelledby="sp-h">
-      <header class="page-h"><div class="sec-head"><h1 id="sp-h">Spotify</h1><span id="sp-badge" class="badge"></span></div><p>Şarkıyı adadan yönet, sözleri gör, playliste ekle.</p></header>
+      <header class="page-h"><h1 id="sp-h">Müzik</h1><p>Kullandığın müzik hesabını bağla. Şarkıyı adadan yönet, listelerini aç, sözleri gör, “Ada, Tarkan çal” de.</p></header>
+      <div class="card" id="mu-which" hidden>
+        <h2>Ada hangisini kullansın?</h2>
+        <div class="field"><select id="opt-musicApp" aria-label="Ada'nın kullanacağı müzik hesabı"><option value="spotify">Spotify</option><option value="ytmusic">YouTube Music</option></select></div>
+      </div>
       <div class="card">
+        <div class="card-h"><h2>YouTube Music</h2><span class="spacer"></span><span id="yt-badge" class="badge">…</span></div>
+        <div id="yt-connected" hidden>
+          <p id="yt-state"></p>
+          <div class="btns">
+            <button id="yt-open" class="ghost">YouTube Music'i aç</button>
+            <button id="yt-disconnect" class="ghost danger">Bağlantıyı kes</button>
+          </div>
+        </div>
+        <div id="yt-setup">
+          <p class="lead">Google, YouTube Music'i dışarıdan yönetmek için bir yol sunmuyor. Bu yüzden Ada, ücretsiz ve açık kaynak <b>YouTube Music Desktop App</b> ile çalışır. Hesabına o uygulamada girersin. Bir kere yapman yeterli, yaklaşık 3 dakika sürer.</p>
+          <ol class="steps">
+            <li>
+              <span>Uygulamayı indirip kur. Google'ın kendi uygulaması değildir, yalnızca bu siteden indir.</span>
+              <button class="link" data-open="https://ytmdesktop.app/">ytmdesktop.app'i aç</button>
+            </li>
+            <li><span>Uygulamayı aç ve sağ üstten YouTube Music hesabınla giriş yap.</span></li>
+            <li><span>Uygulamanın sağ üstündeki dişliye, sonra soldan <b>Integrations</b>'a bas. <b>Companion server</b>'ı aç.</span></li>
+            <li><span>Hemen altında çıkan <b>Enable companion authorization</b>'ı da aç. 5 dakika sonra kendiliğinden kapanır, o yüzden sıradaki adıma hemen geç. <b>Allow browser communication</b> kapalı kalsın.</span></li>
+            <li><span>Aşağıdaki <b>Bağlan</b>'a bas. YouTube Music'te bir pencere açılır. Oradaki kod buradakiyle aynıysa 30 saniye içinde <b>Allow</b>'a bas.</span></li>
+          </ol>
+          <div class="row"><button id="yt-connect">Bağlan</button><span id="yt-code" class="yt-code" role="status" hidden></span></div>
+          <p id="yt-msg" class="msg" role="status"></p>
+          <p class="fine">Şifren Ada'ya gelmez. Bağlantı yalnızca bu bilgisayarın içinde kurulur, izin anahtarı Windows'un şifreli deposunda saklanır. Bağlamadan da olur: YouTube Music'i tarayıcıda dinliyorsan çalan şarkı adada görünür, durdurup geçebilirsin; ama arama ve listeler açılmaz.</p>
+        </div>
+        <details class="more" id="yt-search">
+          <summary><b>Şarkı arama</b><span id="yt-key-state">“Ada, Tarkan çal” için, isteğe bağlı</span></summary>
+          <p class="fine">Şarkı aramak YouTube'un kendi servisiyle yapılır. Ücretsiz bir anahtar istiyor, günde 100 arama hakkı var. Google sayfayı Türkçe gösterirse düğmelerin adları <b>Yeni proje</b>, <b>Etkinleştir</b> ve <b>Kimlik bilgisi oluştur</b> olur.</p>
+          <ol class="steps">
+            <li>
+              <span>Google hesabınla Google Cloud'a gir, üstten <b>New project</b> ile bir proje oluştur. Adı <b>Ada</b> olabilir, kart bilgisi gerekmez.</span>
+              <button class="link" data-open="https://console.cloud.google.com/projectcreate">Proje oluşturmayı aç</button>
+            </li>
+            <li>
+              <span><b>YouTube Data API v3</b> sayfasında <b>Enable</b>'a bas.</span>
+              <button class="link" data-open="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3'ü aç</button>
+            </li>
+            <li>
+              <span><b>Create credentials</b>, <b>API key</b> de. Kısıtlama sorarsa <b>YouTube Data API v3</b>'ü seç. Anahtarı kopyala.</span>
+              <button class="link" data-open="https://console.cloud.google.com/apis/credentials">Anahtarlar sayfasını aç</button>
+            </li>
+            <li><span>Buraya yapıştırıp <b>Kaydet</b>'e bas.</span></li>
+          </ol>
+          <label for="yt-key" class="f-l">YouTube arama anahtarı</label>
+          <div class="row">
+            <input id="yt-key" type="password" spellcheck="false" autocomplete="off">
+            <button id="yt-key-save" class="ghost">Kaydet</button>
+            <button id="yt-key-remove" class="ghost" hidden>Sil</button>
+          </div>
+          <p id="yt-key-msg" class="msg" role="status"></p>
+        </details>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2>Spotify</h2><span class="spacer"></span><span id="sp-badge" class="badge"></span></div>
         <div id="sp-connected" hidden>
           <p>Ada Spotify hesabına bağlı. Adanın üzerine gel ve <b>Müzik</b> sekmesini aç.</p>
           <p id="sp-reauth" class="warn-box" hidden>Ada'nın yeni sürümü şarkıları playlistlerine ekleyebiliyor. Bunun için Spotify bir kez daha izin istiyor: <b>Yeniden bağlan</b>'a bas ve tarayıcıda Agree de.</p>

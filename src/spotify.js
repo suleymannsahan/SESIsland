@@ -89,6 +89,9 @@ class Spotify extends EventEmitter {
 
   status() {
     return {
+      app: 'spotify',
+      appName: 'Spotify',
+      canSearch: true,
       configured: !!this.clientId,
       connected: !!this.refreshToken,
       // true when the saved login predates "add to playlist" and must be renewed once

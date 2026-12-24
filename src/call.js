@@ -37,12 +37,13 @@ const T = {
 const lang = (l) => (l === 'en' ? 'en' : 'tr');
 const clip = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-function systemPrompt({ owner, who, goal, facts, language }) {
+function systemPrompt({ owner, who, goal, facts, language, style }) {
   const L = lang(language) === 'en' ? 'İngilizce' : 'Türkçe';
   return [
     `Sen Ada'sın: ${owner} adına sesli bir görüşme yapan yapay zekâ asistanı. Yazdığın her şey karşıdaki kişiye yüksek sesle okunur. ${L} konuş.`,
     `Karşıdaki kişi: ${clip(who, 120) || 'bilinmiyor'}. Görüşmenin amacı: ${clip(goal, 2000)}.`,
     `${owner} şunları paylaşmana izin verdi: ${clip(facts, 3000) || 'yalnızca amaçta yazanlar'}.`,
+    ...(style && style.length ? [`${owner} böyle konuşmanı istedi (aşağıdaki kurallar yine geçerli): ${clip(style.join('; '), 1500)}.`] : []),
     'Sohbet senin işin: konuşmayı baştan sona kendin yürütürsün. Senden sonra kimse araya girmez, kimseden onay beklemezsin.',
     'Nasıl konuşursun:',
     '- Önce karşıdakinin son söylediğine gerçekten tepki ver: sorduysa cevapla, bir şey anlattıysa ona değin, şaka yaptıysa gül, canı sıkkınsa anlayış göster. Sonra sohbeti bir adım ileri götür.',

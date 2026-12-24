@@ -17,6 +17,8 @@
     $('sp-setup').hidden = st.connected;
     if (st.clientId && !$('client-id').value) $('client-id').value = st.clientId;
     if (st.connected) loadPlaylists();
+    spState = st;
+    which();
   }
 
   async function connect() {
@@ -41,6 +43,56 @@
     } catch { /* select manually */ }
   });
   document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => ada.open(b.dataset.open)));
+
+  // ------------------------------------------------------------ YouTube Music
+  let ytBusy = false;
+  function showYt(st) {
+    if (st.code) { $('yt-code').hidden = false; $('yt-code').textContent = st.code; msg($('yt-msg'), 'YouTube Music\'te açılan penceredeki kod buysa “Allow”a bas.'); }
+    $('yt-badge').textContent = !st.connected ? 'Bağlı değil' : st.online ? 'Bağlı' : 'Bağlı, uygulama kapalı';
+    $('yt-badge').classList.toggle('ok', st.connected);
+    $('yt-connected').hidden = !st.connected;
+    $('yt-setup').hidden = st.connected;
+    $('yt-state').textContent = st.online ? 'Ada YouTube Music\'e bağlı. Adanın üzerine gel ve Müzik sekmesini aç.' : 'Bağlantı kurulu, ama uygulama şu an kapalı. Bir şey çalmak istediğinde ben açarım.';
+    $('yt-key-state').textContent = st.canSearch ? 'Açık' : '“Ada, Tarkan çal” için, isteğe bağlı';
+    $('yt-key-remove').hidden = !st.canSearch;
+    $('yt-key').placeholder = st.canSearch ? 'Kayıtlı' : '';
+    ytState = st;
+    which();
+  }
+  let ytState = {};
+  let spState = {};
+  function which() { $('mu-which').hidden = !(ytState.connected && spState.connected); }
+  $('yt-connect').addEventListener('click', async () => {
+    if (ytBusy) return;
+    ytBusy = true;
+    $('yt-connect').disabled = true;
+    msg($('yt-msg'), 'YouTube Music\'ten kod isteniyor…');
+    const r = await ada.call('ytmusic', 'connect');
+    ytBusy = false;
+    $('yt-connect').disabled = false;
+    $('yt-code').hidden = true;
+    if (!r.ok) { msg($('yt-msg'), r.error, 'err'); return; }
+    msg($('yt-msg'), '');
+    $('opt-musicApp').value = 'ytmusic';
+    showYt(r.result);
+    plLoaded = false;
+  });
+  $('yt-disconnect').addEventListener('click', async () => { const r = await ada.call('ytmusic', 'disconnect'); if (r.ok) { $('opt-musicApp').value = 'spotify'; showYt(r.result); } });
+  $('yt-open').addEventListener('click', () => ada.call('ytmusic', 'open'));
+  async function ytKey(k) {
+    $('yt-key-save').disabled = true;
+    msg($('yt-key-msg'), k ? 'Deneniyor…' : '');
+    const r = await ada.call('ytmusic', 'setKey', k);
+    $('yt-key-save').disabled = false;
+    if (!r.ok) { msg($('yt-key-msg'), r.error, 'err'); return; }
+    $('yt-key').value = '';
+    msg($('yt-key-msg'), k ? 'Çalışıyor. “Ada, Tarkan çal” diyebilirsin.' : 'Silindi.', 'ok');
+    showYt(r.result);
+  }
+  $('yt-key-save').addEventListener('click', () => { const k = $('yt-key').value.trim(); if (k) ytKey(k); else $('yt-key').focus(); });
+  $('yt-key-remove').addEventListener('click', () => ytKey(''));
+  $('opt-musicApp').addEventListener('change', () => { plLoaded = false; ada.setSettings({ musicApp: $('opt-musicApp').value }); });
+  ada.on('settings:ytmusic', showYt);
 
   // ------------------------------------------------------------ pomodoro
   let plLoaded = false;
@@ -259,7 +311,7 @@
 
   // ------------------------------------------------------------ simple options
   const set = (patch) => ada.setSettings(patch);
-  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
+  ['sound', 'notifications', 'desktopWatcher', 'loginAtStart', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceGrow', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => {
     $('opt-' + k).addEventListener('change', async (e) => {
       await set({ [k]: e.target.checked });
       if (k === 'shortcuts') refreshShortcuts();
@@ -405,11 +457,18 @@
       claude.n && row(`Claude'un yaptıkları: ${sec(claude.total)}`, `Son ${claude.n} işin ortalaması. Anlamak ${sec(claude.hear)}, ilk hareket ${sec(claude.first)}.`),
     ].filter(Boolean));
     if (!quick.n && !claude.n) $('sp-list').replaceChildren(el('p', { class: 'fine', text: 'Henüz ölçüm yok. Birkaç komut söyle, buraya gelsin.' }));
+    const gr = await ada.call('voice', 'grown');
+    if (gr.ok) {
+      const drop = (label, f) => el('button', { class: 'ghost sm', text: 'Unut', 'aria-label': `Unut: ${label}`, onclick: async () => { await f(); showPlus(); } });
+      $('gr-list').replaceChildren(...(gr.result.made.length ? gr.result.made.map((x) => row(`“${x.text}”`, `${x.steps.join(', ')}${x.ms ? ` · eskiden ${(x.ms / 1000).toFixed(1).replace('.', ',')} sn` : ''}`, drop(x.text, () => ada.call('voice', 'dropMade', x.text)))) : [el('p', { class: 'fine', text: 'Henüz yok. Asistanı kullandıkça burası dolar.' })]));
+      $('pf-list').replaceChildren(...(gr.result.prefs.length ? gr.result.prefs.map((x) => row(x.text, x.call ? (x.who ? `${x.who} ile görüşmelerde` : 'Bütün görüşmelerde') : 'Her zaman', drop(x.text, () => ada.call('voice', 'dropPref', x.id)))) : [el('p', { class: 'fine', text: 'Henüz yok.' })]));
+    }
     $('fx-list').replaceChildren(...(fx.result.length ? fx.result.map((x) => row(`“${x.show}” → “${x.to}”`, x.kind === 'word' ? 'Bu kelime her cümlede düzelir' : 'Bu cümle düzelir', el('button', { class: 'ghost sm', text: 'Unut', 'aria-label': `Unut: ${x.show}`, onclick: async () => { await ada.call('voice', 'dropFix', x.from); showPlus(); } }))) : [el('p', { class: 'fine', text: 'Henüz düzeltme yok.' })]));
     const b = bd.result;
     $('bd-dir').textContent = !b.dir ? 'Klasör seçilmedi.' : !b.kind ? `${b.dir} · bu klasörde PlatformIO ya da Arduino projesi yok` : `${b.dir} · ${b.kind === 'pio' ? 'PlatformIO' : 'Arduino'} projesi${b.tool ? '' : ' · yükleme aracı bulunamadı'}`;
   }
   $('tour').addEventListener('click', () => ada.call('voice', 'tour'));
+  $('gr-now').addEventListener('click', async () => { $('gr-now').disabled = true; $('gr-now').textContent = 'Bakıyor…'; await ada.call('voice', 'growNow'); setTimeout(() => { $('gr-now').disabled = false; $('gr-now').textContent = 'Şimdi bak'; showPlus(); }, 20000); });
   $('call-open').addEventListener('click', () => ada.call('voice', 'calls'));
   $('sp-clear').addEventListener('click', async () => { await ada.call('voice', 'clearSpeed'); showPlus(); });
   $('bd-pick').addEventListener('click', async () => { await ada.call('voice', 'pickFolder', 'board'); showPlus(); });
@@ -728,12 +787,14 @@
     $('version').textContent = 'Ada ' + s.version;
     const c = s.config;
     showSpotify(s.spotify);
+    showYt(s.ytmusic);
+    $('opt-musicApp').value = s.config.musicApp || 'spotify';
     showPomodoro(s.pomodoro || {});
     if (s.spotify.connected) loadPlaylists(s.pomodoro && s.pomodoro.musicUri);
     schedule = JSON.parse(JSON.stringify(s.schedule || { classes: [], exams: [] }));
     renderClasses();
     renderExams();
-    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
+    ['sound', 'notifications', 'desktopWatcher', 'hideFullscreen', 'sleepy', 'glass', 'albumColor', 'shortcuts', 'clipboard', 'translateLyrics', 'visualizer', 'privacyDots', 'deviceCards', 'media', 'weatherRest', 'autoUpdate', 'motion', 'edgeGlow', 'wallTint', 'fenerMoods', 'seasons', 'greeting', 'voiceAura', 'voiceCursor', 'voiceDuck', 'voiceLight', 'voiceMorning', 'voiceSuggest', 'voiceGrow', 'voiceTalk', 'voiceAuto', 'voiceRisk', 'voiceScreen', 'voiceName'].forEach((k) => { $('opt-' + k).checked = c[k] !== false && !!(c[k] ?? true); });
     document.querySelectorAll('input[name="skin"]').forEach((r) => { r.checked = r.value === (c.skin || 'slate'); });
     document.querySelectorAll('input[name="accent"]').forEach((r) => { r.checked = r.value === (c.accent || 'deniz'); });
     document.querySelectorAll('input[name="soundPack"]').forEach((r) => { r.checked = r.value === (c.soundPack || 'klasik'); });

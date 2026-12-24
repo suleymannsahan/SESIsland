@@ -11,7 +11,7 @@ const IDLE_MS = 10 * 60 * 1000;
 const FRESH = 8;           // requests before it starts over, so old texts don't pile up
 
 class TextClaude {
-  constructor({ model = 'haiku' } = {}) { this.model = model; this.c = null; this.queue = Promise.resolve(); }
+  constructor({ model = 'haiku', system = TEXT_SYSTEM } = {}) { this.model = model; this.system = system; this.c = null; this.queue = Promise.resolve(); }
 
   start() {
     if (this.c && !this.c.dead && this.c.used < FRESH) return this.c;
@@ -19,7 +19,7 @@ class TextClaude {
     const f = findClaude();
     if (!f) throw new Error('Claude Code bulunamadı');
     const p = spawn(f.file, [...f.pre, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--tools', '', '--strict-mcp-config',
-      '--setting-sources', '', '--no-session-persistence', '--effort', 'low', '--model', this.model, '--system-prompt', TEXT_SYSTEM], { cwd: os.tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      '--setting-sources', '', '--no-session-persistence', '--effort', 'low', '--model', this.model, '--system-prompt', this.system], { cwd: os.tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const c = { p, used: 0, dead: false, done: null, err: '' };
     let buf = '';
     p.stdout.setEncoding('utf8').on('data', (d) => {

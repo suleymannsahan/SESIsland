@@ -45,6 +45,8 @@ const DEFAULTS = {
   voiceAura: true,           // colours round the screen while you talk to the assistant
   voiceCursor: true,         // the assistant has a pointer of its own and leaves yours where it is
   voiceMorning: true,        // the day on one card after the morning hello
+  voiceGrow: true,           // once a day Claude turns the day's sentences into ready commands
+  musicApp: 'spotify',       // whose player the island shows: spotify | ytmusic
   voiceSuggest: true,        // offers a shortcut for commands that always go together
   studyItems: '',            // "derse başlıyorum": one command, folder or address per line
   studyWas: null,            // { notifications, at } while the study mode is on

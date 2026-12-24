@@ -131,14 +131,14 @@
 
     items.sort((a, b) => (b.score || 0) - (a.score || 0));
     const top = items.slice(0, 7);
-    if (S.music && S.music.connected && !(top[0] && top[0].score >= 150)) top.push({ kind: 'song-search', icon: 'note', title: `Spotify'da ara: ${text}`, sub: 'Tab', score: 1, run: () => { setQuery(`çal ${text}`); return 'keep'; } });
+    if (S.music && S.music.connected && !(top[0] && top[0].score >= 150)) top.push({ kind: 'song-search', icon: 'note', title: `${S.music.appName || 'Spotify'} içinde ara: ${text}`, sub: 'Tab', score: 1, run: () => { setQuery(`çal ${text}`); return 'keep'; } });
     top.push({ kind: 'web', icon: 'web', title: `Google'da ara: ${text}`, score: 0, run: () => ada.call('palette', 'web', text) });
     if (low.length > 2 && !items.length && !tm) top.unshift({ kind: 'note', icon: 'note', title: `Nota ekle: ${text}`, sub: 'not …', run: () => ada.call('palette', 'note', text).then(() => Ada.toast({ kind: 'info', text: 'Nota eklendi' })) });
     return top;
   }
 
   function songItems(q) {
-    if (!(S.music && S.music.connected)) return [{ kind: 'hint', title: 'Spotify bağlı değil', sub: 'Ayarlar → Spotify' }];
+    if (!(S.music && S.music.connected)) return [{ kind: 'hint', title: 'Müzik hesabı bağlı değil', sub: 'Ayarlar → Müzik' }];
     if (P.songs.q !== q) {
       P.songs = { q, items: [], loading: true };
       const seq = ++P.seq;

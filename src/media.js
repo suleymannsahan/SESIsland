@@ -5,6 +5,7 @@ const { PsLoop } = require('./psloop');
 
 const APPS = [
   [/^spotify/i, 'Spotify'],
+  [/ytmdesktop|youtube.?music.?desktop/i, 'YouTube Music'],
   [/chrome/i, 'Chrome'],
   [/msedge|microsoftedge/i, 'Edge'],
   [/firefox|308046B0AF4A39CB/i, 'Firefox'],
@@ -29,6 +30,8 @@ function appName(id) {
   return base.split('.').pop() || 'Medya';
 }
 
+const BROWSER = /^(?:Chrome|Edge|Firefox|Brave|Opera|Vivaldi)$/;
+const isYtMusic = (id) => /ytmdesktop|youtube.?music.?desktop/i.test(id || '');
 const isSpotify = (id) => /^spotify/i.test(id || '');
 
 class MediaSessions extends EventEmitter {
@@ -57,6 +60,7 @@ class MediaSessions extends EventEmitter {
         id: s.id,
         app: appName(s.id),
         spotify: isSpotify(s.id),
+        ytmusic: isYtMusic(s.id),
         title: s.title || '',
         artist: s.artist || '',
         album: s.album || '',
@@ -85,8 +89,8 @@ class MediaSessions extends EventEmitter {
   }
 
   /** The session the user most likely means: playing first, then Windows' current one. */
-  active({ skipSpotify = false } = {}) {
-    const list = this.state.sessions.filter((s) => !(skipSpotify && s.spotify));
+  active({ skip = '', title = '' } = {}) {
+    const list = this.state.sessions.filter((s) => !(skip && (s[skip] || (skip === 'ytmusic' && title && s.title === title && !BROWSER.test(s.app)))));
     return list.find((s) => s.status === 'playing')
       || list.find((s) => s.id === this.state.current)
       || list[0] || null;

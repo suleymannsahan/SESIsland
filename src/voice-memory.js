@@ -81,6 +81,8 @@ class Learned {
   list() { return this.store.get().list || []; }
   save(list) { this.store.set({ list }); }
   find(text) { const k = key(text); return this.list().find((x) => x.key === k) || null; }
+  /** the same wish in other words, done before */
+  near(text) { const s = require('./voice-grow').sig(text); return s ? this.list().filter((x) => require('./voice-grow').sig(x.text) === s).sort((a, b) => b.times - a.times)[0] || null : null; }
 
   /** steps: what ScreenMcp noted; clean: nothing but Ada's own screen tools was used */
   learn(text, steps, { say = '', clean = true } = {}) {
@@ -89,7 +91,7 @@ class Learned {
     // steps that can't be taken back are thought through again every time
     if (steps.some((s) => s.do === 'other' || wordRisk(s.name || '') || wordRisk(s.what || ''))) return null;
     const neat = steps.map(({ do: d, name, url, keys, button, count }) => JSON.parse(JSON.stringify({ do: d, name, url, keys, button, count })));
-    const old = this.find(text);
+    const old = this.find(text) || this.near(text);
     const same = !!old && JSON.stringify(old.steps) === JSON.stringify(neat);
     const item = { key: k, text: String(sentence(text)).slice(0, 200), steps: neat, times: same ? old.times + 1 : 1, at: Date.now() };
     this.save([item, ...this.list().filter((x) => x.key !== k)].slice(0, 60));
@@ -99,7 +101,7 @@ class Learned {
 
   /** Steps to repeat without Claude, or null. */
   ready(text) {
-    const x = this.find(text);
+    const x = [this.find(text), this.near(text)].find((y) => y && y.times >= 2);
     if (!x || x.times < 2 || !DOING.test(x.key) || !x.steps.every((s) => EASY.includes(s.do))) return null;
     this.last = { key: x.key, at: Date.now() };
     return x.steps;
@@ -107,7 +109,7 @@ class Learned {
 
   /** The steps as a sentence for Claude. What was typed is never kept, only that something was. */
   hint(text) {
-    const x = this.find(text);
+    const x = this.find(text) || this.near(text);
     if (!x) return '';
     const say = (s) => ({ launch: `open_app ${s.name}`, url: `open_url ${s.url}`, press: `click "${s.name}"`, keys: `press_keys ${s.keys}`, type: 'type_text (metin bu cümleden)' })[s.do];
     return `[ipucu: bu isteği daha önce şu adımlarla yaptın: ${x.steps.map(say).join(' → ')}. Ekran uygunsa aynı yolu kullan.] `;
@@ -125,4 +127,4 @@ class Learned {
 }
 const isWrong = (text) => /^(?:oyle degil|yanlis(?: yaptin| oldu| bu)?|bunu unut|boyle yapma)$/.test(key(text));
 
-module.exports = { Shortcuts, Learned, isWrong, key };
+module.exports = { FAILED, Shortcuts, Learned, isWrong, key };

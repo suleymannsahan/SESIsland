@@ -42,13 +42,15 @@ const { LiveStt } = require('./live-stt');
 const { Aura } = require('./aura');
 const plus = require('./voice-plus');
 const { CallWindow } = require('./call-window');
+const { Prefs, Grow, wantsReview, wantsList } = require('./voice-grow');
+const { YtMusic } = require('./ytmusic');
 const { TextClaude } = require('./text-claude');
 const board = require('./board');
 const dictation = require('./dictation');
 const { PhoneServer, tsServe, tsOff, wavOf } = require('./phone');
 const { PhonePush } = require('./phone-push');
 const { risk: riskOf, wordRisk } = require('./voice-risk');
-const { Shortcuts, Learned, isWrong } = require('./voice-memory');
+const { Shortcuts, Learned, isWrong, FAILED } = require('./voice-memory');
 const os = require('os');
 
 // plugin files are served to the island from their own folder only (see plugins.js)
@@ -65,6 +67,11 @@ let watcher = null;
 let hidden = false;           // hidden from the tray menu
 let fullscreenHidden = false; // stepped aside for a fullscreen app
 let spotify = null;
+let ytm = null;             // YouTube Music, through its desktop app (src/ytmusic.js)
+// whose player the island shows and the voice commands use
+const music = () => (ytm && ytm.token && config.get().musicApp === 'ytmusic' ? ytm : spotify);
+const musicOn = () => { const m = music(); return !!(m && m.status().connected); };
+const musicPlaying = () => { const m = music(); return !!(m && m.status().connected && m.state && m.state.isPlaying); };
 let lyrics = null;
 let settingsWin = null;
 let pomo = null;
@@ -138,6 +145,8 @@ let voiceWin = null;        // scripts/window.ps1 and scripts/screen.ps1, runnin
 let voiceScreen = null;
 let voiceUia = null;
 let phone = null;           // the page for the phone, while it is turned on
+let grow = null;            // what the assistant turns into ready commands by itself (src/voice-grow.js)
+let prefs = null;           // lasting wishes: "bundan sonra kısa cevap ver"
 let calls = null;           // calls Ada makes for you (src/call-window.js)
 let voiceLive = null;       // the live speech-to-text connection
 let voiceMcp = null;
@@ -490,18 +499,18 @@ function setupSpotify() {
   });
   lyrics = new Lyrics();
   let lastErr = 0;
-  spotify.on('state', (st) => send('music:state', st));
-  spotify.on('status', (st) => { sendSettings('settings:spotify', st); send('music:state', spotify.publicState()); });
+  spotify.on('state', (st) => { if (music() === spotify) send('music:state', st); });
+  spotify.on('status', (st) => { sendSettings('settings:spotify', st); send('music:state', music().publicState()); });
+  ytm = new YtMusic(app.getPath('userData'), vault, { host: process.env.ADA_YTM_HOST || undefined, google: process.env.ADA_YT_API || undefined });
+  ytm.on('state', (st) => { if (music() === ytm) send('music:state', st); });
+  ytm.on('status', (st) => { sendSettings('settings:ytmusic', st); send('music:state', music().publicState()); });
+  ytm.on('track', (t) => { if (music() === ytm) newSong(t); });
+  ytm.start();
   spotify.on('login', (r) => {
     sendSettings('settings:login', r);
     send('island:toast', r.ok ? { kind: 'info', text: 'Spotify bağlandı' } : { kind: 'error', text: 'Spotify bağlantısı başarısız: ' + r.error });
   });
-  spotify.on('track', async (track) => {
-    stats.add('songs');
-    send('music:lyrics', { trackId: track.id, status: 'loading' });
-    const r = await lyrics.get(track);
-    send('music:lyrics', { trackId: track.id, ...r });
-  });
+  spotify.on('track', (t) => { if (music() === spotify) newSong(t); });
   spotify.on('error', (e) => {
     // Network blips are common; only surface an error once every 30 s.
     if (Date.now() - lastErr < 30000) return;
@@ -510,6 +519,15 @@ function setupSpotify() {
   });
   spotify.start();
 }
+
+async function newSong(track) {
+  stats.add('songs');
+  send('music:lyrics', { trackId: track.id, status: 'loading' });
+  const r = await lyrics.get(lyricTrack(track));
+  send('music:lyrics', { trackId: track.id, ...r });
+}
+// "Artist - Song (Official Video)" is how videos are named; lyrics are looked up without that
+const lyricTrack = (t) => (/^yt:/.test(t.id) ? cleanMediaTrack({ id: t.id, title: t.name, artist: t.artists, album: t.album, dur: t.duration }) : t);
 
 function friendlySpotifyError(e) {
   if (e.reason === 'NO_ACTIVE_DEVICE' || /no active device/i.test(e.message)) return 'Açık bir Spotify cihazı yok · Spotify\'ı aç ya da Cihazlar\'dan seç';
@@ -522,7 +540,9 @@ const PLAY_ACTIONS = new Set(['toggle', 'playContext', 'playLiked', 'playTrack']
 const noDevice = (e) => e && (e.reason === 'NO_ACTIVE_DEVICE' || e.status === 404 && /device/i.test(e.message));
 
 async function musicDo(name, arg) {
-  if (!spotify || !spotify.status().connected) return { ok: false, error: 'Spotify bağlı değil' };
+  if (music() === ytm) return ytmDo(name, arg);
+  if (!spotify || !spotify.status().connected) return { ok: false, error: 'Müzik hesabı bağlı değil · Ayarlar, Müzik' };
+  if (arg && /^yt:/.test(arg.uri || '')) return { ok: false, error: 'Bu, YouTube Music\'e ait. Ayarlar, Müzik bölümünden YouTube Music\'i seç.' };
   try {
     await spotify.action(name, arg);
     return { ok: true };
@@ -530,6 +550,30 @@ async function musicDo(name, arg) {
     if (noDevice(e) && PLAY_ACTIONS.has(name)) return startOnDevice(name, arg);
     return { ok: false, error: friendlySpotifyError(e) };
   }
+}
+
+// YouTube Music: when its app is closed, open it, wait for it and then do what was asked.
+async function ytmDo(name, arg) {
+  try {
+    if (!ytm.online && PLAY_ACTIONS.has(name)) {
+      send('island:event', { type: 'spotify-launch', app: 'YouTube Music', stage: 'opening' });
+      if (!(await openYtm())) { const error = 'YouTube Music uygulaması açılmadı. Kendin açıp tekrar dene.'; send('island:event', { type: 'spotify-launch', app: 'YouTube Music', stage: 'failed', error }); return { ok: false, error }; }
+      await ytm.action(name === 'toggle' ? 'toggle' : name, arg);
+      send('island:event', { type: 'spotify-launch', app: 'YouTube Music', stage: 'playing', device: 'Bilgisayar' });
+      return { ok: true, launching: true };
+    }
+    await ytm.action(name, arg);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+async function openYtm() {
+  try { await shell.openExternal('ytmd://'); } catch { return false; }
+  const until = Date.now() + 40000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (ytm.online) { await new Promise((r) => setTimeout(r, 3000)); return true; }   // the page itself needs a moment
+  }
+  return false;
 }
 
 // Nothing is playing anywhere: use a Spotify that is open but idle, or open the Spotify app,
@@ -591,10 +635,10 @@ async function startOnDevice(name, arg) {
 // Play / pause / next / previous for whatever is playing: Spotify through its API, anything else
 // (YouTube in a browser, VLC, the Spotify app without the API) through Windows media sessions.
 function transport(name) {
-  const spOn = spotify && spotify.status().connected;
-  const spPlaying = spOn && spotify.state && spotify.state.isPlaying;
+  const spOn = musicOn();
+  const spPlaying = musicPlaying();
   if (!spPlaying && media) {
-    const s = media.active({ skipSpotify: spOn });
+    const s = media.active({ skip: spOn ? music().status().app : '', title: spOn && music().state && music().state.track ? music().state.track.name : '' });
     if (s && (s.status === 'playing' || !spOn)) {
       media.command(name, s.id);
       return { ok: true };
@@ -680,8 +724,8 @@ function setupPomodoro() {
   pomo.on('state', (s) => { mod('pomodoro', s); refreshTrayMenu(); });
   pomo.on('phase', async ({ phase }) => {
     const st = pomo.settings;
-    const playing = spotify && spotify.state && spotify.state.isPlaying;
-    if (phase === 'focus' && st.musicOnFocus && spotify && spotify.status().connected) {
+    const playing = musicPlaying();
+    if (phase === 'focus' && st.musicOnFocus && musicOn()) {
       if (st.musicUri) await musicDo(st.musicUri === 'liked' ? 'playLiked' : 'playContext', { uri: st.musicUri });
       else if (!playing) await musicDo('toggle');
     }
@@ -878,6 +922,7 @@ function checkGreeting() {
   config.set({ greetedDay: today });
   send('island:event', { type: 'greet', name: firstName(), hour: now.getHours() });
   if (config.get().voiceMorning !== false && times) setTimeout(() => note({ text: 'Bugün', say: daySay(), card: true }), 7500);
+  setTimeout(tellNews, 26000);
 }
 
 function nowHM(d = new Date()) {
@@ -1052,6 +1097,7 @@ function setupVoice() {
     // an account name ("suleymannsahan") is not something to say to a person
     ownerName: () => { const n = String(config.get().userName || '').trim(); return /^\p{Lu}\p{Ll}+(?:\s\p{L}.*)?$/u.test(n) ? n : ''; },
     folder: path.join(app.getPath('documents'), 'Ada Görüşmeleri'),
+    style: (who) => prefs.style(who),
     mic: (args) => micDo(args),
     quiet: (on) => hushMusic(on),
     changed: (who) => send('island:voice', { call: who }),
@@ -1059,6 +1105,8 @@ function setupVoice() {
   });
   calls.giveBack();
   calls.keepOld();
+  grow = new Grow(plusStore('voice-grow', { log: [], made: [], last: 0, news: [] }));
+  prefs = new Prefs(plusStore('voice-prefs', { list: [] }));
   times = new plus.Times(plusStore('voice-times', { list: [] }));
   fixes = new plus.Fixes(plusStore('voice-fixes', { list: [] }));
   habits = new plus.Habits(plusStore('voice-habits', { pairs: {} }));
@@ -1567,7 +1615,7 @@ function duckDown() {
   clearTimeout(duck.off);
   if (duck.was !== null || Date.now() < duck.rest || config.get().voiceDuck === false || !sysVol || !sysVol.state.available || sysVol.state.muted) return;
   const m = media && media.active();
-  if (!((spotify && spotify.state && spotify.state.isPlaying) || (m && m.status === 'playing')) || sysVol.state.vol < 8) return;
+  if (!(musicPlaying() || (m && m.status === 'playing')) || sysVol.state.vol < 8) return;
   duck.was = sysVol.state.vol;
   duck.to = Math.max(4, Math.round(duck.was * 0.35));
   sysVol.set(duck.to);
@@ -1592,7 +1640,7 @@ function duckSaw(useful) {
 const CALLERS = /whatsapp|webview|discord|zoom|teams|skype|telegram|slack|webex|signal|facetime|messenger|instagram|chrome|edge|brave|firefox|opera|vivaldi|claude/i;
 const inCall = () => privacyState.mic.some((n) => CALLERS.test(n));
 // Something is playing: words in the room are probably the song's. Only a sentence with "Ada" counts then.
-const noisy = () => { const m = media && media.active(); return !!((spotify && spotify.state && spotify.state.isPlaying) || (m && m.status === 'playing')); };
+const noisy = () => { const m = media && media.active(); return musicPlaying() || !!(m && m.status === 'playing'); };
 let around = '';
 function lookAround() {
   const s = { away: inCall() && !(calls && calls.on), music: noisy() };
@@ -1641,7 +1689,7 @@ const VOICE_DO = {
   },
   media: async ({ cmd }) => {
     if (cmd === 'next' || cmd === 'prev') { mustOk(await transport(cmd)); return { say: cmd === 'next' ? 'Sonraki şarkı' : 'Önceki şarkı' }; }
-    const sp = !!(spotify && spotify.status().connected && spotify.state && spotify.state.isPlaying);
+    const sp = musicPlaying();
     const m = media && media.active();
     const playing = sp || !!(m && m.status === 'playing');
     if (playing === (cmd === 'play')) return { say: playing ? 'Zaten çalıyor' : 'Zaten duruyor' };
@@ -1649,8 +1697,10 @@ const VOICE_DO = {
     return { say: cmd === 'play' ? 'Çalıyor' : 'Duraklatıldı' };
   },
   song: async ({ q }) => {
-    if (!spotify.status().connected) throw new Error('Şarkı çalmak için Ayarlar\'dan Spotify\'ı bağla');
-    const r = await spotify.search(q);
+    const m = music();
+    if (!musicOn()) throw new Error('Şarkı çalmak için Ayarlar, Müzik bölümünden Spotify\'ı ya da YouTube Music\'i bağla');
+    if (m === ytm && !ytm.key) { await shell.openExternal(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`); return { say: 'Arama sayfasını açtım. Kendim çalmam için Ayarlar, Müzik\'ten arama anahtarını ekle.', card: true }; }
+    const r = await m.search(q);
     const t = ((r && (r.tracks || r)) || [])[0];
     if (!t) throw new Error(`“${q}” bulunamadı`);
     mustOk(await musicDo('playTrack', { uri: t.uri, albumUri: t.albumUri || '' }));
@@ -1850,12 +1900,20 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
     if (heardAs) fixes.learn(heardAs, meant);
     text = meant;                      // and do what was meant right away
   } else if (!soon || voiceIntents.plan(text, ctx)) lastHeard = { text, at: Date.now() };
-  if (isWrong(text) && learned.undo()) return { text, say: 'Unuttum. Nasıl istediğini bir daha söyle.' };
+  if (isWrong(text) && (grow.undo() || prefs.undo() || learned.undo())) return { text, say: 'Unuttum. Nasıl istediğini bir daha söyle.' };
   const lesson = Shortcuts.teach(text, ctx, named);
   if (lesson) {
     const k = shortcuts.save(lesson.name, lesson.steps);
     shortcutsChanged();
     return { text, say: `Öğrendim · “${k.name}” deyince: ${k.steps.join(', ')}`, card: true };
+  }
+  if (wantsReview(text)) { growNow(true); return { text, say: 'Son komutlarına bakıyorum, bitince söylerim' }; }
+  if (wantsList(text)) { const l = grow.made(); const p = prefs.list(); return { text, card: true, say: l.length || p.length ? `${[l.length ? `${l.length} komutu hazır hale getirdim` : '', p.length ? `${p.length} isteğini aklımda tutuyorum` : ''].filter(Boolean).join(', ')}.` : 'Henüz yeni bir şey öğrenmedim. Biraz kullandıkça öğreneceğim.', list: [...l.slice(0, 6).map((x) => x.text), ...p.slice(0, 4).map((x) => (x.who ? `${x.who}: ${x.text}` : x.text))] }; }
+  const wish = Prefs.teach(text);
+  if (wish) {
+    if (soon) return { text, wait: true };
+    prefs.add(wish);
+    return { text, card: true, say: wish.call ? `Tamam, ${wish.who ? `${wish.who} ile` : 'görüşmelerde'} böyle konuşacağım: ${wish.text}` : `Bunu hep hatırlayacağım: ${wish.text}` };
   }
   const gone = Shortcuts.forget(text);
   if (gone) { const ok = shortcuts.remove(gone); shortcutsChanged(); return { text, say: ok ? `“${gone}” silindi` : `“${gone}” adında bir kısayol yok` }; }
@@ -1873,6 +1931,11 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
   };
   if (!plan) {
     const to = toClaude();
+    // a sentence that became a ready command (voice-grow.js)
+    const ready = to.claude && !busy ? grow.match(text) : null;
+    if (ready) {
+      try { diag('voice', 'kendi öğrendiği'); return await runShortcut({ name: '', steps: ready.steps }, text, ctx, device); } catch (e) { diag('voice', `olmadı: ${e.message}`); grow.undo(); }
+    }
     // done the same way twice already: repeat it without waiting for Claude
     const steps = to.claude && !busy && config.get().voiceAuto && config.get().voiceScreen ? learned.ready(text) : null;
     if (steps) {
@@ -1930,9 +1993,31 @@ async function runShortcut(own, text, ctx, device) {
     const rest = own.steps.slice(i);
     return { text: rest.length === 1 ? rest[0] : `Şunları sırayla yap: ${rest.map((s, k) => `${k + 1}) ${s}`).join(' ')}`, claude: true };
   }
-  return { text, say: `${own.name} · ${said.join(' · ')}` };
+  return { text, say: [own.name, ...said].filter(Boolean).join(' · ') };
 }
 function shortcutsChanged() { if (phone) phone.broadcast({ t: 'macros', list: shortcuts.list().map((x) => x.name) }); }
+
+// ---- the daily look back: Claude reads what was said and proposes ready commands, voice-grow.js keeps the safe ones
+let growing = false;
+async function growNow(byHand) {
+  if (growing || !grow) return;
+  growing = true;
+  const c = new TextClaude({ model: 'sonnet', system: 'Bir sesli asistanın komut kayıtlarını inceliyorsun. Yalnızca istenen JSON\'u yaz, başka hiçbir şey yazma.' });
+  try {
+    await apps.load().catch(() => {});
+    const added = await grow.review((p) => c.ask(p, 120000), { apps: apps.list.map((a) => a.name) });
+    diag('voice', `kendini geliştirme: ${added.length} komut`);
+    if (byHand) note({ text: 'Kendimi geliştirdim', card: true, say: added.length ? `${added.length} komutu hazır hale getirdim, artık beklemeden yapacağım.` : 'Hazır hale getirebileceğim yeni bir komut bulamadım.', list: added.map((x) => x.text).slice(0, 8) });
+  } catch (e) { diag('voice', `kendini geliştirme olmadı: ${e.message}`); if (byHand) note({ ok: false, say: e.message, card: true }); } finally { c.stop(); growing = false; }
+}
+setInterval(() => {
+  if (!grow || config.get().voiceGrow === false || !grow.due() || powerMonitor.getSystemIdleTime() < 300 || inCall() || (calls && calls.on) || (voice && voice.proc && voice.proc.turn) || !findClaude()) return;
+  growNow(false);
+}, 5 * 60 * 1000);
+function tellNews() {
+  const n = grow ? grow.news() : [];
+  if (n.length) note({ text: 'Kendimi geliştirdim', card: true, say: `Son komutlarından ${n.length} tanesini hızlandırdım. İstemediğini söyleyince “öyle değil” de.`, list: n.slice(0, 6) });
+}
 
 // ---- repeating what was learned. Every step is checked; anything unexpected ends it and Claude takes over.
 async function replay(steps) {
@@ -2436,7 +2521,7 @@ ipcMain.on('island:focusSession', async (_e, s) => {
 ipcMain.handle('island:init', () => ({
   config: publicConfig(),
   state: server ? server.snapshot() : null,
-  music: spotify ? spotify.publicState() : null,
+  music: spotify ? music().publicState() : null,
   mods: {
     pomodoro: pomo ? pomo.snapshot() : null,
     stopwatch: watch ? watch.snapshot() : null,
@@ -2472,8 +2557,8 @@ ipcMain.handle('viz:source', async () => {
 
 ipcMain.handle('music:list', async (_e, kind) => {
   try {
-    if (kind === 'playlists') return { ok: true, items: await spotify.playlists() };
-    if (kind === 'devices') return { ok: true, items: await spotify.devices() };
+    if (kind === 'playlists') return { ok: true, items: await music().playlists() };
+    if (kind === 'devices') return { ok: true, items: await music().devices() };
     return { ok: false, error: 'Bilinmeyen liste' };
   } catch (e) {
     return { ok: false, error: friendlySpotifyError(e) };
@@ -2481,15 +2566,15 @@ ipcMain.handle('music:list', async (_e, kind) => {
 });
 
 ipcMain.handle('music:lyrics', async () => {
-  const t = spotify && spotify.state && spotify.state.track;
+  const t = music() && music().state && music().state.track;
   if (!t) return { status: 'none' };
-  return { trackId: t.id, ...(await lyrics.get(t)) };
+  return { trackId: t.id, ...(await lyrics.get(lyricTrack(t))) };
 });
 
 ipcMain.handle('music:translate', async () => {
-  const t = spotify && spotify.state && spotify.state.track;
+  const t = music() && music().state && music().state.track;
   if (!t) return { ok: false, error: 'Çalan şarkı yok' };
-  const l = await lyrics.get(t);
+  const l = await lyrics.get(lyricTrack(t));
   if (!l.lines || !l.lines.length) return { ok: false, error: 'Söz yok' };
   try {
     return { ok: true, trackId: t.id, lines: await lyrics.translate(t.id, l.lines) };
@@ -2561,10 +2646,23 @@ const CALLS = {
     set: (v) => sysVol.set(v),
     toggleMute: () => sysVol.toggleMute(),
   },
+  ytmusic: {
+    status: () => ytm.status(),
+    connect: async () => {
+      if (!ytm.online) await ytm.call('GET', '/state', undefined, 4000).catch((e) => { if (e.code === 'offline') throw e; });
+      await ytm.connect((code) => sendSettings('settings:ytmusic', { ...ytm.status(), code }));
+      applySettings({ musicApp: 'ytmusic' });
+      send('island:toast', { kind: 'info', text: 'YouTube Music bağlandı' });
+      return ytm.status();
+    },
+    disconnect: () => { ytm.disconnect(); applySettings({ musicApp: 'spotify' }); return ytm.status(); },
+    setKey: async (k) => { await ytm.setKey(k); return ytm.status(); },
+    open: () => shell.openExternal('ytmd://').then(() => true),
+  },
   spotify: {
-    search: (q) => spotify.search(q),
+    search: (q) => music().search(q),
     addToPlaylist: async ({ id, uri }) => {
-      try { await spotify.addToPlaylist(id, uri); return { ok: true }; } catch (e) {
+      try { await music().addToPlaylist(id, uri); return { ok: true }; } catch (e) {
         if (e.status === 403) return { ok: false, error: 'Bu listeye ekleme izni yok · Ayarlar\'dan Spotify\'a yeniden bağlan', reauth: true };
         return { ok: false, error: friendlySpotifyError(e) };
       }
@@ -2652,6 +2750,10 @@ const CALLS = {
     speed: () => times.summary(),
     clearSpeed: () => { times.clear(); return true; },
     fixes: () => fixes.list(),
+    grown: () => ({ made: grow.made(), prefs: prefs.list(), last: grow.store.get().last || 0 }),
+    dropMade: (text) => { grow.drop(String(text)); return true; },
+    dropPref: (id) => { prefs.drop(String(id)); return true; },
+    growNow: () => { growNow(true); return true; },
     dropFix: (from) => { fixes.drop(String(from)); return true; },
     boardInfo: () => { const d = config.get().boardDir; const p = d ? board.detect(d) : null; return { dir: d, kind: p ? p.kind : '', tool: p ? !!(p.kind === 'pio' ? board.findPio() : board.findArduino()) : false }; },
     pickFolder: async (what) => {
@@ -2726,8 +2828,9 @@ const CALLS = {
       const word = !quiet && voiceIntents.wantsWord(text);
       const long = voiceIntents.wantsWord(text) ? 30 * 60 * 1000 : undefined;
       let r;
-      try { r = await voice.ask((maybe ? '[belki] ' : '') + brief + (mcp ? learned.hint(text) : '') + String(text || '').slice(0, 4000), voiceOpts(mcp, voiceIntents.needsAll(text)), model, long); } catch (e) { if (word) phoneTell('', 'Olmadı', e.message, 'is'); throw e; }
+      try { r = await voice.ask((maybe ? '[belki] ' : '') + brief + (mcp ? learned.hint(text) : '') + prefs.hint() + String(text || '').slice(0, 4000), voiceOpts(mcp, voiceIntents.needsAll(text)), model, long); } catch (e) { if (word) phoneTell('', 'Olmadı', e.message, 'is'); throw e; }
       if (!r.cancelled) times.add({ kind: 'claude', hear: began.ms, first: (claudeFirst || Date.now()) - began.at, total: Date.now() - began.at });
+      if (!r.cancelled && !maybe) grow.saw({ text, ms: Date.now() - began.at, ok: !FAILED.test(voiceIntents.fold(r.say || '')), what: voiceTrail.map((x) => x.name || x.url || x.keys || '').filter(Boolean).slice(0, 5).join(' → ') });
       if (word && !r.cancelled) phoneTell('', 'İş bitti', r.say, 'is');
       if (!r.cancelled) learned.learn(text, voiceTrail, { say: r.say, clean: (r.tools || []).every((x) => /^mcp__ada__/.test(x) || x === 'ToolSearch') });
       if (/^\W*YOK\W*$/.test(r.say || '')) { heard(text, 'bana söylenmemiş, geçtim'); return { cancelled: true }; }
@@ -2870,6 +2973,7 @@ ipcMain.on('app:settings', (_e, section) => openSettings(section));
 ipcMain.handle('settings:get', () => ({
   config: config.get(),
   spotify: spotify.status(),
+  ytmusic: ytm.status(),
   version: app.getVersion(),
   loginAtStart: app.getLoginItemSettings().openAtLogin,
   displays: screen.getAllDisplays().map((d, i) => ({ i, label: `${i === 0 ? 'Ana ekran' : `Ekran ${i + 1}`} · ${d.size.width}×${d.size.height}`, primary: d.id === screen.getPrimaryDisplay().id })),
@@ -2882,7 +2986,7 @@ const SETTABLE = {
   sound: 'bool', notifications: 'bool', desktopWatcher: 'bool', hideFullscreen: 'bool', sleepy: 'bool',
   albumColor: 'bool', glass: 'bool', visualizer: 'bool', media: 'bool', shortcuts: 'bool', clipboard: 'bool', translateLyrics: 'bool',
   weatherRest: 'bool', autoUpdate: 'bool', lowBattery: 'int', privacyDots: 'bool', deviceCards: 'bool', quickReply: 'int', calendarUrl: 'url', calendarReminder: 'int',
-  voiceAura: 'bool', voiceCursor: 'bool', voiceDuck: 'bool', voiceLight: 'bool', voiceMorning: 'bool', voiceSuggest: 'bool', studyItems: 'lines', voiceProjects: 'lines', boardFqbn: 'fqbn', voiceTalk: 'bool', voiceAuto: 'bool', voiceRisk: 'bool', voiceScreen: 'bool', voiceName: 'bool', voiceMic: 'label', voiceModel: ['auto', 'sonnet', 'haiku', 'opus', ''], wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
+  voiceAura: 'bool', voiceCursor: 'bool', voiceDuck: 'bool', voiceLight: 'bool', voiceMorning: 'bool', voiceSuggest: 'bool', voiceGrow: 'bool', musicApp: ['spotify', 'ytmusic'], studyItems: 'lines', voiceProjects: 'lines', boardFqbn: 'fqbn', voiceTalk: 'bool', voiceAuto: 'bool', voiceRisk: 'bool', voiceScreen: 'bool', voiceName: 'bool', voiceMic: 'label', voiceModel: ['auto', 'sonnet', 'haiku', 'opus', ''], wallTint: 'bool', motion: 'bool', edgeGlow: 'bool', fenerMoods: 'bool', seasons: 'bool', greeting: 'bool', userName: 'name', birthday: 'md',
   soundPack: ['klasik', 'yumusak', 'mekanik', 'bit'],
   skin: ['slate', 'black', 'light', 'auto'], accent: ['deniz', 'gok', 'lila', 'mercan', 'fener', 'yosun', 'pembe', 'windows'],
   position: ['center', 'left', 'right'], display: 'display', scale: 'num', summaryTime: 'hm', classReminder: 'int', updateRepo: 'repo',
@@ -2924,6 +3028,7 @@ function applySettings(patch) {
   if ('media' in clean) clean.media ? media.start() : (media.stop(), media.state = { available: false, current: '', sessions: [] }, media.push());
   if ('display' in clean) followDisplay = null;
   if ('position' in clean || 'display' in clean || 'scale' in clean) placeWindow();
+  if ('musicApp' in clean) { send('music:state', music().publicState()); const t = music().state && music().state.track; if (t) newSong(t); }
   if ('updateRepo' in clean) { updater.setRepo(clean.updateRepo); updater.start(); }
   if ('loginAtStart' in (patch || {})) app.setLoginItemSettings({ openAtLogin: !!patch.loginAtStart });
   send('island:config', publicConfig());
@@ -2945,11 +3050,11 @@ ipcMain.handle('spotify:connect', async (_e, clientId) => {
 
 ipcMain.handle('spotify:disconnect', () => { spotify.disconnect(); return { ok: true }; });
 ipcMain.handle('spotify:playlists', async () => {
-  try { return { ok: true, items: await spotify.playlists() }; } catch (e) { return { ok: false, error: friendlySpotifyError(e) }; }
+  try { return { ok: true, items: await music().playlists() }; } catch (e) { return { ok: false, error: friendlySpotifyError(e) }; }
 });
 
 // Only these sites may be opened from Ada's pages.
-const OPENABLE = ['developer.spotify.com', 'lrclib.net', 'www.spotify.com', 'github.com', 'mymemory.translated.net', 'calendar.google.com', 'console.groq.com', 'console.deepgram.com', 'tailscale.com', 'login.tailscale.com'];
+const OPENABLE = ['ytmdesktop.app', 'console.cloud.google.com', 'music.youtube.com', 'developer.spotify.com', 'lrclib.net', 'www.spotify.com', 'github.com', 'mymemory.translated.net', 'calendar.google.com', 'console.groq.com', 'console.deepgram.com', 'tailscale.com', 'login.tailscale.com'];
 ipcMain.on('app:open', (_e, url) => {
   try {
     const u = new URL(url);
@@ -3051,7 +3156,8 @@ app.on('before-quit', () => {
   if (serial) serial.close();
   if (winctl) winctl.stopWatch();
   if (voice) voice.close();
-  for (const x of [learned, shortcuts, times, fixes, habits]) if (x) x.store.saveNow();
+  if (ytm) ytm.stop();
+  for (const x of [learned, shortcuts, times, fixes, habits, grow, prefs]) if (x) x.store.saveNow();
   stopLive();
   if (phone) phone.stop();
   coolVoice();

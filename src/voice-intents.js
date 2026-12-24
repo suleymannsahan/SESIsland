@@ -276,7 +276,7 @@ function one(input, ctx = {}) {
   const tm = timerFrom(t);
   if (tm) return tm;
 
-  m = /^(?:spotify['’]?(?:da|dan)\s+)?(.+?)\s+(?:şarkısını\s+)?(?:çal|çalar mısın|çalsana)$/iu.exec(raw);
+  m = /^(?:(?:spotify|youtube music|yt music|youtube müzik)['’]?(?:da|dan|te|ten|ta|tan|de|den)?\s+)?(.+?)\s+(?:şarkısını\s+)?(?:çal|çalar mısın|çalsana)$/iu.exec(raw);
   if (m && !/\b(alarm|zil)/i.test(m[1])) return { do: 'song', q: clean(m[1]) };
 
   // typing: only when it is said as such ("bir mail yaz" is work for Claude)
