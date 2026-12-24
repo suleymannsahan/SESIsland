@@ -120,13 +120,13 @@ test('ses: süre ortalaması', () => {
 
 test('ses: adıyla verilen riskli düğme sorulur, farklı çıkan basılmaz', async () => {
   assert.equal(risk('mcp__ada__steps', { steps: [{ do: 'click', name: 'Gönder', what: 'x' }] }).kind, 'send');
-  const items = [['Button', 'Mesajı gönder', 0, 0, 10, 10], ['Button', 'Betül', 20, 20, 10, 10]];
+  const items = [['Button', 'Mesajı gönder', 0, 0, 10, 10], ['Button', 'Ayşe', 20, 20, 10, 10]];
   const did = [];
   const m = new ScreenMcp({ run: async (c) => { did.push(c.c); return { ok: true }; }, list: async () => ({ ok: true, items }), pick: (l, n) => l.find((e) => v.fold(e[1]).includes(v.fold(n))) || null, risky: (n) => !!wordRisk(n), settle: 1 });
   m.active = true;
   await assert.rejects(m.call('click', { name: 'Mesaj', what: 'kutu' }), /tam adıyla/);
   assert.deepEqual(did, []);
-  await m.call('steps', { steps: [{ do: 'click', name: 'Betül', what: 'Betül' }] }).catch(() => {});
+  await m.call('steps', { steps: [{ do: 'click', name: 'Ayşe', what: 'Ayşe' }] }).catch(() => {});
   assert.equal(did[0], 'click');
 });
 

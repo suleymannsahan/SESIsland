@@ -6,8 +6,8 @@
 
 # Ada
 
-**A small island that lives at the top of your Windows screen.**<br>
-Follow Claude, control your music, stay focused — without leaving what you're doing.
+**Talk to your computer in Turkish, and it gets done.**<br>
+A voice assistant for Windows, and a small island that lives at the top of your screen.
 
 <br>
 
@@ -25,7 +25,9 @@ Follow Claude, control your music, stay focused — without leaving what you're 
 
 <br><br>
 
-<img src="docs/ada.gif" width="820" alt="Ada: the music pill morphing into the panel">
+<img src="docs/asistan.webp" width="880" alt="Someone says “Ada, open the slides and go to slide three”; the screen edges light up and Ada does it with its own pointer">
+
+<br><sub>“Ada, open the slides and go to slide three.”</sub>
 
 </div>
 
@@ -35,23 +37,82 @@ Follow Claude, control your music, stay focused — without leaving what you're 
 >
 > Ada's interface is in Turkish. The screenshots below show the Turkish UI; labels in this README are translated.
 
+> [!IMPORTANT]
+> **The voice assistant arrives with 0.11, which is not released yet.** For now the button above downloads 0.7.6: the island and its tabs, without the assistant. To try it today, [run it from source](#development).
+
 <details>
 <summary><b>Contents</b></summary>
 
-- [What is Ada?](#what-is-ada)
-- [What it does](#what-it-does)
-- [Requirements](#requirements)
-- [Install](#install)
-- [Command bar](#️-command-bar)
-- Tabs: [Claude](#-claude) · [Music](#-music) · [Focus](#️-focus) · [Classes](#-classes) · [Tools](#-tools) · [Serial port](#-serial-port) · [System](#-system) · [Shelf](#️-shelf) · [Small touches](#-small-touches)
-- [Plugins](#-plugins)
-- [Shortcuts](#shortcuts)
-- [Troubleshooting](#troubleshooting)
-- [Privacy](#privacy)
-- [Development](#development)
-- [Thanks](#thanks)
+- **Voice assistant:** [What you can say](#what-you-can-say) · [Getting started](#getting-started) · [Calls](#-it-talks-for-you) · [Learning](#-it-learns) · [How it works](#how-it-works)
+- **Ada:** [What is Ada?](#what-is-ada) · [What it does](#what-it-does) · [Requirements](#requirements) · [Install](#install) · [Command bar](#️-command-bar)
+- **Tabs:** [Claude](#-claude) · [Music](#-music) · [Focus](#️-focus) · [Classes](#-classes) · [Tools](#-tools) · [Serial port](#-serial-port) · [System](#-system) · [Shelf](#️-shelf) · [Small touches](#-small-touches)
+- [Plugins](#-plugins) · [Shortcuts](#shortcuts) · [Troubleshooting](#troubleshooting) · [Privacy](#privacy) · [Development](#development) · [Thanks](#thanks)
 
 </details>
+
+<br>
+
+# 🎙️ Voice assistant
+
+Press `Ctrl` `Alt` `S` once and speak. Your words appear on the island as you say them and the screen edges glow with your voice. It keeps listening until you turn it off. **It understands Turkish only**; in calls it can also speak English.
+
+## What you can say
+
+| | For example |
+|---|---|
+| **Apps and windows** | “Open Chrome” · “Close this” |
+| **Sound and music** | “Set the volume to 30” · “Next song” · “Play Tarkan” |
+| **Reminders** | “Remind me about the tea in 10 minutes” |
+| **Selected text** | “Translate this into English” · “Make it shorter” |
+| **Writing** | Dictation, or “write a short mail here saying I'll be late” |
+| **On the screen** | “Open the slides and go to slide three” |
+| **Code and boards** | “Fix this error in the project” · “Upload the code to the ESP32” |
+
+When a ready command isn't enough, Claude takes over: it reads the buttons of the window in front, clicks and types with **Ada's own pointer**, and yours goes back to where it was. It asks before deleting, sending, paying or shutting down, and never types into a password field.
+
+## Getting started
+
+1. **Install and open Ada** on Windows 10 or 11.
+2. **Press `Ctrl` `Alt` `S`.** A short tour helps you pick a microphone.
+3. **Paste a free [Deepgram](https://console.deepgram.com/) key.** It turns speech into text; new accounts come with starting credit.
+4. **Install [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) and sign in** with your own paid Claude plan. Ready commands work without it.
+5. For calls, also install [VB-CABLE](https://vb-audio.com/Cable/), a free virtual microphone.
+
+## 📞 It talks for you
+
+“Talk to Ahmet for me and ask when the report will be ready.” Then call Ahmet on WhatsApp, Discord or Zoom. Ada starts when he picks up, follows the conversation by itself, and gives you a report when the call ends. You hear both sides and can step in at any time.
+
+<p align="center"><img src="docs/asistan-gorusme.png" width="880" alt="Left: Ada's call with Ahmet. Right: the report afterwards with a summary, what is expected of you, what was learned and what is still open"></p>
+
+- **It never hides what it is.** Every call begins with Ada saying it is an AI assistant and that the talk is transcribed. This can't be turned off.
+- **It is told not to make promises for you.** Payments, agreements and appointments are left to you.
+- **The record stays with you,** as a readable text file in `Documents\Ada Görüşmeleri`.
+
+## 🌱 It learns
+
+<p align="center"><img src="docs/asistan-ogrenme.png" width="880" alt="Settings: sentences Ada turned into ready commands and wishes it always remembers"></p>
+
+Once a day, while the computer is idle, Ada looks at your recent requests and turns the frequent ones into instant commands. It recognises the same wish in other words and remembers standing requests such as “from now on, keep answers short”. You can see and undo all of it. Deleting, sending and paying never become ready commands.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["🎙️ You speak"] --> B["Deepgram<br/>speech to text"]
+    B --> C{"Ada<br/>ready command?"}
+    C -- "Yes" --> D["⚡ Done at once<br/>on your computer"]
+    C -- "No" --> E["🧠 Claude Code<br/>with your account"]
+    E --> F["🖱️ Ada's pointer<br/>does it on screen"]
+    D --> G["🌱 Learns"]
+    F --> G
+    G -. "a ready command next time" .-> C
+```
+
+<br>
+
+# 🏝️ Ada
+
+<p align="center"><img src="docs/ada.gif" width="820" alt="Ada: the music pill morphing into the panel"></p>
 
 ## What is Ada?
 
@@ -65,7 +126,7 @@ Ada is a thin strip at the top centre of your screen. When nothing is happening 
 |---|---|---|
 | ⌨️ | [Command bar](#️-command-bar) | `Ctrl` `Alt` `Space`: launch apps, calculate, set timers and alarms, play songs, jot notes, change settings |
 | 🤖 | [Claude](#-claude) | Follow Claude Code / Desktop, approve permissions, answer questions, keep Claude going from the island |
-| 🎵 | [Music](#-music) | Spotify and anything playing on Windows: controls, search, add to playlist, synced lyrics, live audio bars |
+| 🎵 | [Music](#-music) | Spotify, YouTube Music and anything playing on Windows: controls, search, add to playlist, synced lyrics, live audio bars |
 | ⏱️ | [Focus](#️-focus) | Pomodoro, stopwatch, timers and alarms, silence notifications while focusing, daily and weekly summary |
 | 📚 | [Classes](#-classes) | Class timetable, exam countdown, Google Calendar events and one-click meeting join |
 | 🧮 | [Tools](#-tools) | Engineering calculator, resistor colour code, unit converter, notes, clipboard history |
@@ -83,14 +144,14 @@ Ada is a thin strip at the top centre of your screen. When nothing is happening 
 | **Spotify** *(optional)* | Controlling Spotify from the island needs a **Premium** account (Spotify's rule) and a free, one-time Client ID (5 steps in Settings). Without Premium, the Spotify app still shows up on the island through **music from any app** |
 | **GPU info** *(optional)* | An NVIDIA card and driver (`nvidia-smi`) |
 
-Ada has no server and no account; there are no extra programs or drivers to install.
+Ada has no server and no account. Apart from the optional parts, there is nothing else to install.
 
 ## Install
 
 1. Press **Download for Windows** above and run `Ada-Setup.exe`.
 2. The installer isn't code-signed yet, so Windows SmartScreen may warn you: **More info → Run anyway**.
 3. On first launch Ada adds its Claude Code hooks to `~/.claude/settings.json` (the old file is kept as a dated backup). Start a new Claude Code session.
-4. For **Spotify**, follow the 5 steps in Ada's Settings window (once, about 2 minutes).
+4. For your **music account**, follow the steps in Settings → Müzik: Spotify or YouTube Music, once and in a few minutes.
 
 Ada tells you on the island when a new version is out.
 
@@ -134,6 +195,8 @@ Control Spotify from the island: cover, progress, play/pause, shuffle, repeat, l
 
 <p align="center"><img src="docs/music.png" width="820" alt="Music panel and synced lyrics"></p>
 <p align="center"><img src="docs/music-search.png" width="820" alt="Searching Spotify"></p>
+
+**YouTube Music:** Google offers no way to control it, so Ada talks to the open source [YouTube Music Desktop App](https://ytmdesktop.app/). Install it and sign in, turn on **Companion server** and **Enable companion authorization** under Integrations, then press **Bağlan** in Ada's Settings → Müzik and **Allow** in the window that opens.
 
 **Music from any app:** YouTube (in the browser), VLC, Media Player or the Spotify app without the API… anything that reaches Windows' media controls appears on the island and can be controlled from there, lyrics included. With more than one source, pick one under **Sources**. The bars move with the actual sound coming out of the computer, and the island takes on the album cover's colour.
 
@@ -213,6 +276,7 @@ How to write one: [`PLUGINS.md`](PLUGINS.md) (in Turkish).
 
 | Shortcut | |
 |---|---|
+| `Ctrl` `Alt` `S` | Voice assistant on / off |
 | `Ctrl` `Alt` `Space` | Command bar |
 | `Ctrl` `Alt` `Enter` | Music: play / pause |
 | `Ctrl` `Alt` `→` / `←` | Next / previous song |
@@ -278,6 +342,10 @@ For Claude Desktop issues, **Desktop tanılama dosyası oluştur** (`ada-tanilam
 ## Privacy
 
 - Ada has no server, asks for no account and sends no usage data.
+- **The voice assistant** listens only while you have it on. Sound with speech in it goes to Deepgram (or Groq as a backup you choose) with your own key. Ada keeps no recordings.
+- **Free-form requests** go to your own Claude account. If you allow screen use, the names of the buttons in front and, when needed, a screenshot go with them.
+- **In calls** the computer's sound goes to Deepgram and the transcript to Claude; Ada's voice is made by Deepgram. Transcripts and reports stay on this computer.
+- **Learning** shows your recent requests to your Claude account once a day. You can turn it off.
 - Claude hooks only talk inside your computer (`127.0.0.1`).
 - The Spotify sign-in token is kept in Windows' encrypted store; your password never reaches Ada.
 - The usage limit is asked only of `api.anthropic.com`, with the login Claude Code saved on this computer.
@@ -291,6 +359,8 @@ For Claude Desktop issues, **Desktop tanılama dosyası oluştur** (`ada-tanilam
 ## Development
 
 ```bash
+git clone https://github.com/suleymannsahan/SESIsland.git
+cd SESIsland
 npm install
 npm start          # run in development mode
 npm test           # unit tests (also run on Linux / macOS)
@@ -341,6 +411,8 @@ test/                    unit tests (node --test)
 ## Thanks
 
 - [twocode.nl](https://twocode.nl) — for the inspiration.
+- [Deepgram](https://deepgram.com) — live speech recognition and Ada's voice in calls.
+- [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop) and [VB-CABLE](https://vb-audio.com/Cable/).
 - [LRCLIB](https://lrclib.net) — free, community-run synced lyrics.
 - [MyMemory](https://mymemory.translated.net) — lyrics translation.
 - [Electron](https://www.electronjs.org) and [electron-builder](https://www.electron.build).

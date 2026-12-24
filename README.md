@@ -6,8 +6,8 @@
 
 # Ada
 
-**Windows için ekranın üstünde yaşayan küçük bir ada.**<br>
-Claude'u takip et, müziğini yönet, odaklan — yaptığın işi bırakmadan.
+**Bilgisayarınla Türkçe konuş, o yapsın.**<br>
+Windows için sesli asistan ve ekranın üstünde yaşayan küçük bir ada.
 
 <br>
 
@@ -25,7 +25,9 @@ Claude'u takip et, müziğini yönet, odaklan — yaptığın işi bırakmadan.
 
 <br><br>
 
-<img src="docs/ada.gif" width="820" alt="Ada: müzik hapı panele dönüşüyor">
+<img src="docs/asistan.webp" width="880" alt="“Ada, sunumu aç ve üçüncü slayta geç” deniyor; ekranın kenarları renkleniyor, Ada kendi imleciyle sunumu açıp üçüncü slayta geçiyor">
+
+<br><sub>“Ada, sunumu aç ve üçüncü slayta geç.”</sub>
 
 </div>
 
@@ -33,23 +35,132 @@ Claude'u takip et, müziğini yönet, odaklan — yaptığın işi bırakmadan.
 
 > **SESIsland mı, Ada mı?** İkisi aynı şey. Uygulamanın adı **Ada**, deponun adı **SESIsland**. Kurulum dosyası, menüler ve ayarlar hep "Ada" der.
 
+> [!IMPORTANT]
+> **Sesli asistan 0.11 ile geliyor ve henüz yayınlanmadı.** Yukarıdaki düğme şimdilik 0.7.6'yı indirir; onda ada ve sekmeler var, sesli asistan yok. Hemen denemek istersen [kaynak koddan çalıştırabilirsin](#geliştirme).
+
+<table>
+<tr>
+<td width="33%" valign="top"><h3>🎙️ Söyle, yapsın</h3>Uygulama açar, sesi kısar, yazı yazar, ekranda tıklar. Hazır komutlar hemen, gerisi Claude ile.</td>
+<td width="33%" valign="top"><h3>📞 Yerine konuşsun</h3>WhatsApp, Discord ya da Zoom görüşmesinde senin adına konuşur, bitince ne konuşulduğunu anlatır.</td>
+<td width="33%" valign="top"><h3>🌱 Seni öğrensin</h3>Sık söylediklerini hazır komuta çevirir, isteklerini hatırlar, kullandıkça hızlanır.</td>
+</tr>
+</table>
+
 <details>
 <summary><b>İçindekiler</b></summary>
 
-- [Ada nedir?](#ada-nedir)
-- [Neler yapıyor?](#neler-yapıyor)
-- [Gereksinimler](#gereksinimler)
-- [Kurulum](#kurulum)
-- [Komut çubuğu](#️-komut-çubuğu)
-- Sekmeler: [Claude](#-claude) · [Müzik](#-müzik) · [Odak](#️-odak) · [Ders](#-ders) · [Araçlar](#-araçlar) · [Seri port](#-seri-port) · [Sistem](#-sistem) · [Raf](#️-raf) · [Küçük dokunuşlar](#-küçük-dokunuşlar)
-- [Eklentiler](#-eklentiler)
-- [Kısayollar](#kısayollar)
-- [Sorun giderme](#sorun-giderme)
-- [Gizlilik](#gizlilik)
-- [Geliştirme](#geliştirme)
-- [Teşekkürler](#teşekkürler)
+- **Sesli asistan:** [Ne diyebilirsin?](#ne-diyebilirsin) · [Başlangıç](#başlangıç) · [Ekranını kullanır](#️-ekranını-kullanır) · [Benim yerime konuş](#-benim-yerime-konuş) · [Kendini geliştirir](#-kendini-geliştirir) · [Telefondan](#-telefondan) · [Nasıl çalışıyor?](#nasıl-çalışıyor)
+- **Ada:** [Ada nedir?](#ada-nedir) · [Neler yapıyor?](#neler-yapıyor) · [Gereksinimler](#gereksinimler) · [Kurulum](#kurulum) · [Komut çubuğu](#️-komut-çubuğu)
+- **Sekmeler:** [Claude](#-claude) · [Müzik](#-müzik) · [Odak](#️-odak) · [Ders](#-ders) · [Araçlar](#-araçlar) · [Seri port](#-seri-port) · [Sistem](#-sistem) · [Raf](#️-raf) · [Küçük dokunuşlar](#-küçük-dokunuşlar)
+- [Eklentiler](#-eklentiler) · [Kısayollar](#kısayollar) · [Sorun giderme](#sorun-giderme) · [Gizlilik](#gizlilik) · [Geliştirme](#geliştirme) · [Teşekkürler](#teşekkürler)
 
 </details>
+
+<br>
+
+# 🎙️ Sesli asistan
+
+`Ctrl` `Alt` `S`'ye bir kez bas, sonra konuş. Söylediklerin adada anında yazıya dönüşür, ekranın kenarları sesine göre parlar. Kapatana kadar dinler; tuşa basılı tutman gerekmez.
+
+## Ne diyebilirsin?
+
+| | Örnek |
+|---|---|
+| **Uygulama ve pencere** | “Chrome'u aç” · “Bunu kapat” · “Masaüstünü göster” |
+| **Ses, müzik, ekran** | “Sesi 30 yap” · “Sonraki şarkı” · “Tarkan çal” · “Parlaklığı azalt” |
+| **Hatırlatma** | “10 dakika sonra çayı hatırlat” · “7 buçuğa alarm kur” |
+| **Seçili metin** | “Bunu İngilizceye çevir” · “Bunu kısalt” · “Bunu resmi yap” · “Bu ne demek?” |
+| **Yazdırma** | “Dikteyi başlat” · “Buraya hocaya gecikeceğimi anlatan kısa bir mail yaz” |
+| **Ekranda iş** | “Sunumu aç ve üçüncü slayta geç” · “Kaydet düğmesine tıkla” |
+| **Ders ve gün** | “Derse başlıyorum” · “Günümü özetle” |
+| **Kod ve kart** | “Projede şu hatayı düzelt” · “Kodu ESP32'ye yükle” |
+| **Geri alma** | “Geri al” · “Öyle değil, Chrome'u aç demek istedim” |
+
+Ne diyeceğini bilemezsen **“Ne diyebilirim?”** de; öndeki programa göre örnek verir.
+
+## Başlangıç
+
+Yaklaşık beş dakika sürer.
+
+1. **Ada'yı kur ve aç.** Windows 10 ya da 11 yeterli.
+2. **`Ctrl` `Alt` `S`'ye bas.** Tanıtım turu açılır, mikrofonunu seçtirir.
+3. **Ücretsiz bir [Deepgram](https://console.deepgram.com/) anahtarı al ve tura yapıştır.** Konuşmanı yazıya çeviren hizmet budur; yeni hesaplara başlangıç kredisi verir.
+4. **[Claude Code](https://docs.claude.com/en/docs/claude-code/overview)'u kur ve kendi Claude hesabınla giriş yap.** Düşünmesi gereken işler senin hesabınla yapılır.
+5. **“Ada, saat kaç?”** de.
+
+| Neyi kullanmak istiyorsun? | Ne gerekiyor? |
+|---|---|
+| Hazır komutlar: uygulama, ses, müzik, hatırlatma, dikte | Deepgram anahtarı |
+| Serbest istekler, ekran kullanma, metin işleri | + Claude Code ve ücretli bir Claude planı |
+| Benim yerime konuş | + [VB-CABLE](https://vb-audio.com/Cable/) (ücretsiz sanal mikrofon) |
+| Telefondan komut | + [Tailscale](https://tailscale.com/) |
+
+> Asistan Türkçe konuşur. Görüşmelerde İngilizce de konuşabilir.
+
+## 🖱️ Ekranını kullanır
+
+Hazır bir komut yetmezse Claude devreye girer: öndeki programın düğmelerini okur, tıklar, yazar. Ne yaptığını **Ada'nın kendi renkli imlecinde** görürsün; senin faren yerine döner.
+
+- Ekranını ancak sen izin verirsen görür.
+- Silme, gönderme, ödeme ve bilgisayarı kapatmadan önce sana sorar.
+- Şifre alanına yazmaz.
+- “Dur” deyince durur.
+
+## 📞 Benim yerime konuş
+
+> “Benim yerime Ahmet'le konuş, raporu ne zaman teslim edeceğini sor.”
+
+Sonra Ahmet'i ara. Ada karşıdaki açıp konuşunca başlar, söylediklerine göre sohbeti kendisi yürütür. Sen de dinlersin, istersen araya girer ya da Ada'ya gizlice not fısıldarsın. Arama kapanınca rapor gelir.
+
+<p align="center"><img src="docs/asistan-gorusme.png" width="880" alt="Solda Ada'nın Ahmet'le süren görüşmesi, sağda görüşme bitince çıkan rapor: özet, senden beklenen, öğrenilenler, açık kalan"></p>
+
+- **Kendini gizlemez.** Her görüşmenin başında yapay zekâ asistanı olduğunu ve konuşmanın yazıya döküldüğünü söyler. Bu kapatılamaz.
+- **Senin adına söz vermemesi istenmiştir.** Ödeme, anlaşma ve randevuyu sana bırakır; şifre ve kart bilgisi konuşmaz.
+- **Kaydı sende kalır.** Her görüşme `Belgeler\Ada Görüşmeleri` klasörüne okunur bir metin dosyası olarak yazılır.
+- **Mikrofon ayarı istemez.** Görüşme boyunca doğru mikrofonu kendisi verir, bitince seninkini geri getirir.
+
+VB-CABLE kurmadan **“Prova yapalım”** diyerek karşıdaki kişi rolünde deneyebilirsin.
+
+## 🌱 Kendini geliştirir
+
+<p align="center"><img src="docs/asistan-ogrenme.png" width="880" alt="Ayarlar'da Ada'nın hazır komuta çevirdiği cümleler ve hep hatırladığı istekler"></p>
+
+- **Başka sözlerle de anlar:** “WhatsApp'a gir” için öğrendiği yolu “WhatsApp'ı açsana” deyince de kullanır.
+- **Hızlanır:** günde bir kez, bilgisayar boştayken son komutlarına bakar ve sık söylediklerini hazır komuta çevirir.
+- **Hatırlar:** “Bundan sonra kısa cevap ver” · “Ahmet'le daha samimi konuş”.
+- **Kontrol sende:** “Neler öğrendin?” ile görürsün, “öyle değil” ile geri alırsın. Silme, gönderme ve ödeme hiçbir zaman hazır komut olmaz.
+
+## 📱 Telefondan
+
+Telefonunu bir kez eşleştir, başka bir odadan komut ver, bilgisayarının ekranını canlı gör, iş bitince bildirim al. Bağlantı [Tailscale](https://tailscale.com/) ile yalnızca kendi cihazların arasında kurulur.
+
+## Ne zaman dinlemez?
+
+- Sen ya da Ada bir görüşmedeyken mikrofonu bırakır, bitince yeniden dinler.
+- Müzik ya da video çalarken yalnızca “Ada” dediğin cümleleri dikkate alır.
+- “Dinlemeyi bırak” deyince ya da `Ctrl` `Alt` `S` ile tamamen kapanır.
+
+## Nasıl çalışıyor?
+
+```mermaid
+flowchart LR
+    A["🎙️ Sen<br/>konuşursun"] --> B["Deepgram<br/>sesi yazıya çevirir"]
+    B --> C{"Ada<br/>hazır komut mu?"}
+    C -- "Evet" --> D["⚡ Bilgisayarında<br/>hemen yapılır"]
+    C -- "Hayır" --> E["🧠 Claude Code<br/>kendi hesabınla"]
+    E --> F["🖱️ Ada'nın imleci<br/>ekranda yapar"]
+    D --> G["🌱 Öğrenir"]
+    F --> G
+    G -. "bir dahaki sefere hazır komut" .-> C
+```
+
+Ada'nın kendi sunucusu yok. Sesin yalnızca konuşurken Deepgram'a, düşünülecek işler kendi Claude hesabına gider. Ayrıntılar: [Gizlilik](#gizlilik).
+
+<br>
+
+# 🏝️ Ada
+
+<p align="center"><img src="docs/ada.gif" width="820" alt="Ada: müzik hapı panele dönüşüyor"></p>
 
 ## Ada nedir?
 
@@ -61,9 +172,10 @@ Ada, ekranının üst ortasında duran ince bir şerittir. Bir şey olmadığın
 
 | | Sekme | Bir satırda |
 |---|---|---|
+| 🎙️ | [Sesli asistan](#️-sesli-asistan) | `Ctrl` `Alt` `S`: konuşarak kullan, ekranda iş yaptır, yerine konuştur |
 | ⌨️ | [Komut çubuğu](#️-komut-çubuğu) | `Ctrl` `Alt` `Boşluk`: uygulama aç, hesap yap, sayaç/alarm kur, şarkı çal, not al, ayar değiştir |
 | 🤖 | [Claude](#-claude) | Claude Code / Desktop'ı takip et, izinleri onayla, soruları yanıtla, iş bitince adadan devam ettir |
-| 🎵 | [Müzik](#-müzik) | Spotify ve Windows'ta çalan her şey: kontrol, arama, playliste ekleme, senkronize sözler, canlı ses çubukları |
+| 🎵 | [Müzik](#-müzik) | Spotify, YouTube Music ve Windows'ta çalan her şey: kontrol, arama, playliste ekleme, senkronize sözler, canlı ses çubukları |
 | ⏱️ | [Odak](#️-odak) | Pomodoro, kronometre, sayaç ve alarmlar, odakta bildirimleri susturma, günlük ve haftalık özet |
 | 📚 | [Ders](#-ders) | Ders programı, sınav geri sayımı, Google Takvim etkinlikleri ve tek tıkla toplantıya katılma |
 | 🧮 | [Araçlar](#-araçlar) | Mühendislik hesap makinesi, direnç renk kodu, birim çevirici, not, pano geçmişi |
@@ -79,9 +191,11 @@ Ada, ekranının üst ortasında duran ince bir şerittir. Bir şey olmadığın
 | **İşletim sistemi** | Windows 10 ya da 11, 64 bit |
 | **Claude** | [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) (terminal) ve/veya Claude Desktop. Claude sekmesi ikisinden birini ister; diğer sekmeler Claude olmadan da çalışır |
 | **Spotify** *(isteğe bağlı)* | Adadan kontrol için Spotify'ın kuralları gereği **Premium** hesap ve bir kerelik ücretsiz Client ID (Ayarlar'da 5 adım). Premium yoksa Spotify uygulaması yine **Her uygulamanın müziği** üzerinden adada görünür |
+| **Sesli asistan** *(isteğe bağlı)* | Mikrofon ve ücretsiz bir Deepgram anahtarı; serbest istekler için Claude Code. Bkz. [Başlangıç](#başlangıç) |
+| **YouTube Music** *(isteğe bağlı)* | Ücretsiz ve açık kaynak [YouTube Music Desktop App](https://ytmdesktop.app/). Google'ın kendi uygulaması değildir |
 | **Ekran kartı bilgisi** *(isteğe bağlı)* | NVIDIA kart ve sürücüsü (`nvidia-smi`) |
 
-Ada'nın kendi sunucusu ya da hesabı yoktur; ek bir program ya da sürücü kurmanız gerekmez.
+Ada'nın kendi sunucusu ya da hesabı yoktur. İsteğe bağlı bölümler dışında ek bir program kurman gerekmez.
 
 <br>
 
@@ -90,7 +204,8 @@ Ada'nın kendi sunucusu ya da hesabı yoktur; ek bir program ya da sürücü kur
 1. Yukarıdaki **Windows için indir** düğmesine bas ve `Ada-Setup.exe`'yi çalıştır.
 2. Kurulum dosyası imzalı olmadığı için Windows SmartScreen uyarı verebilir: **Ek bilgi → Yine de çalıştır**.
 3. İlk açılışta Ada, Claude Code hook'larını `~/.claude/settings.json`'a ekler (eski dosya tarihli bir yedekle saklanır). Claude Code'da yeni bir oturum başlat.
-4. **Spotify** için Ada'nın Ayarlar penceresindeki 5 adımı izle (bir kere, yaklaşık 2 dakika). Spotify'ın kuralları gereği hesap sahibinin Premium olması gerekir.
+4. **Müzik hesabın** için Ayarlar → Müzik'teki adımları izle: Spotify ya da YouTube Music, bir kere ve birkaç dakika.
+5. **Sesli asistan** için `Ctrl` `Alt` `S`'ye bas; tanıtım turu gerisini gösterir.
 
 Yeni sürümler çıktığında Ada adada haber verir.
 
@@ -134,6 +249,14 @@ Spotify'ı adadan yönet: kapak, ilerleme, oynat/duraklat, karıştır, tekrar, 
 
 <p align="center"><img src="docs/music.png" width="820" alt="Müzik paneli ve senkronize sözler"></p>
 <p align="center"><img src="docs/music-search.png" width="820" alt="Spotify'da arama"></p>
+
+**YouTube Music:** Google bunun için bir yol sunmadığından Ada, açık kaynak [YouTube Music Desktop App](https://ytmdesktop.app/) ile konuşur. Çalan şarkı, listeler, beğenme ve sözler adada. Bağlamak için:
+
+1. Uygulamayı kur ve YouTube Music hesabınla gir.
+2. Dişli → **Integrations** → **Companion server** ve **Enable companion authorization**'ı aç.
+3. Ada'da Ayarlar → Müzik → YouTube Music → **Bağlan**'a bas, açılan pencerede kod aynıysa **Allow** de.
+
+“Ada, Tarkan çal” demek için ayrıca ücretsiz bir YouTube arama anahtarı eklersin; tarifi aynı sayfada.
 
 **Her uygulamanın müziği:** YouTube (tarayıcıda), VLC, Medya Oynatıcı ya da API'siz Spotify uygulaması… Windows'un medya kontrolüne düşen her şey adada görünür ve oradan yönetilir; sözler de gelir. Birden fazla kaynak varsa **Kaynaklar**'dan seçersin. Çubuklar bilgisayardan çıkan gerçek sese göre oynar, ada albüm kapağının rengini alır.
 
@@ -215,6 +338,7 @@ Nasıl yazılacağı: [`PLUGINS.md`](PLUGINS.md).
 
 | Kısayol | |
 |---|---|
+| `Ctrl` `Alt` `S` | Sesli asistanı aç / kapat |
 | `Ctrl` `Alt` `Boşluk` | Komut çubuğu |
 | `Ctrl` `Alt` `Enter` | Müzik: oynat / duraklat |
 | `Ctrl` `Alt` `→` / `←` | Sonraki / önceki şarkı |
@@ -229,6 +353,34 @@ Nasıl yazılacağı: [`PLUGINS.md`](PLUGINS.md).
 Fare adanın üstündeyken: **tekerlek** sesi değiştirir, **yana kaydırma** (ya da `Shift` + tekerlek) şarkı değiştirir.
 
 ## Sorun giderme
+
+<details>
+<summary><b>Sesli asistan beni duymuyor</b></summary>
+
+1. Ayarlar → Sesli asistan → Mikrofon'da doğru mikrofonu seç, **Mikrofonu dene**'ye bas; çizgi oynamalı.
+2. Windows Ayarlar → Gizlilik → Mikrofon'da masaüstü uygulamalarına izin ver.
+3. Müzik çalıyorsa cümleye “Ada” ile başla.
+4. WhatsApp, Discord ya da tarayıcı mikrofonu kullanıyorsa Ada bilerek susar. O sırada dinlesin istersen `Ctrl` `Alt` `S`'ye bas.
+
+</details>
+
+<details>
+<summary><b>Görüşmede karşı taraf Ada'yı duymuyor</b></summary>
+
+- VB-CABLE kurulu olmalı; kurduktan sonra bilgisayarı yeniden başlat.
+- Görüşme programında mikrofon **Varsayılan** olsun. Olmazsa elle **CABLE Output** seç, görüşme bitince geri al.
+- Önce “benim yerime konuş” de, Ada “Aramayı başlat” deyince ara.
+
+</details>
+
+<details>
+<summary><b>YouTube Music bağlanmıyor</b></summary>
+
+- **Enable companion authorization** 5 dakika sonra kendiliğinden kapanır; yeniden açıp hemen **Bağlan**'a bas.
+- Açılan pencerede **Allow** için 30 saniyen var.
+- Uygulama açık ve **Companion server** işaretli olmalı.
+
+</details>
 
 <details>
 <summary><b>Claude izin isteyince adada kart çıkmıyor</b></summary>
@@ -278,19 +430,26 @@ Claude Desktop'la ilgili sorunlarda aynı menüdeki **Desktop tanılama dosyası
 ## Gizlilik
 
 - Ada'nın sunucusu yok, hesap istemez, kullanım verisi göndermez.
+- **Sesli asistan** yalnızca sen açınca dinler. Konuşma duyulan anlardaki ses, yazıya çevrilmek için kendi anahtarınla Deepgram'a (seçersen yedek olarak Groq'a) gider. Ada ses kaydı saklamaz.
+- **Serbest istekler** kendi Claude hesabına gider. Ekran kullanımına izin verdiysen öndeki pencerenin düğme adları ve gerektiğinde ekran görüntüsü de gider.
+- **Görüşmelerde** bilgisayardan çıkan ses Deepgram'a, yazısı Claude'a gider; Ada'nın sesi Deepgram'da üretilir. Yazı ve rapor yalnızca bu bilgisayarda saklanır, istediğinde silersin.
+- **Kendini geliştirme** açıksa asistana söylediğin son cümleler günde bir kez Claude hesabına gösterilir. Ayarlar'dan kapatılır.
+- Deepgram, Spotify, YouTube Music ve YouTube arama anahtarları Windows'un şifreli deposunda saklanır.
 - Claude hook'ları yalnızca bilgisayarının içinde (`127.0.0.1`) konuşur.
-- Spotify giriş anahtarı Windows'un şifreli deposunda saklanır; şifren Ada'ya hiç gelmez.
+- Müzik hesaplarının şifresi Ada'ya hiç gelmez. YouTube Music bağlantısı yalnızca bilgisayarının içinde (`127.0.0.1`) kurulur.
 - Kullanım limiti, Claude Code'un bu bilgisayara kaydettiği girişle yalnızca `api.anthropic.com`'a sorulur.
 - Pano geçmişi diske yazılmaz.
-- Ses çubukları için bilgisayarın sesi yalnızca anlık olarak dinlenir; hiçbir şey kaydedilmez ya da gönderilmez.
+- Ses çubukları için bilgisayarın sesi yalnızca anlık olarak ölçülür; kaydedilmez ya da gönderilmez.
 - Takvim, verdiğin iCal adresinden doğrudan okunur; etkinlikler sadece bellekte tutulur.
 - Token grafiği bu bilgisayardaki Claude Code kayıtlarından okunur; hiçbir yere gönderilmez.
 - Renk seçicinin aldığı ekran görüntüsü kaydedilmez; seçim bitince silinir.
-- Ağa çıkan diğer istekler: şarkı sözleri için `lrclib.net`, çeviri açıksa `mymemory.translated.net`, hava durumu için `open-meteo.com` (yalnızca seçtiğin şehrin konumu), güncelleme için `api.github.com` ve `github.com`.
+- Ağa çıkan diğer istekler: şarkı sözleri için `lrclib.net`, çeviri açıksa `mymemory.translated.net`, hava durumu için `open-meteo.com` (yalnızca seçtiğin şehrin konumu), YouTube araması için `googleapis.com`, güncelleme için `api.github.com` ve `github.com`.
 
 ## Geliştirme
 
 ```bash
+git clone https://github.com/suleymannsahan/SESIsland.git
+cd SESIsland
 npm install
 npm start          # geliştirme modunda çalıştır
 npm test           # birim testleri (Linux / macOS'ta da çalışır)
@@ -310,7 +469,15 @@ src/hooks.js             ~/.claude/settings.json kurulumu
 src/describe.js          araç çağrılarını kısa Türkçe etiketlere çevirir
 src/desktop-watcher.js   Claude Desktop izleyici (UI Automation)
 src/usage.js             Claude kullanım limiti (5 saatlik / haftalık)
-src/spotify.js           Spotify Web API (PKCE)
+src/voice.js             sesli asistanın Claude'u   src/voice-intents.js   hazır Türkçe komutlar
+src/live-stt.js          canlı ses tanıma (Deepgram)
+src/voice-grow.js        kendini geliştirme, kalıcı istekler   src/voice-memory.js   kısayollar, öğrenilenler
+src/voice-risk.js        önce sorulması gereken adımlar
+src/screen-mcp.js        Claude'un ekranı görmesi ve kullanması
+src/call.js              benim yerime konuş: sohbet, ses, rapor   src/call/   görüşme penceresi
+src/aura/                ekran kenarı ışığı ve Ada'nın imleci   src/welcome/   tanıtım turu
+src/phone.js             telefondan komut (Tailscale)
+src/spotify.js           Spotify Web API (PKCE)   src/ytmusic.js   YouTube Music Desktop App
 src/media.js             Windows medya oturumları (YouTube, VLC, Medya Oynatıcı…)
 src/lyrics.js            LRCLIB sözleri + çeviri
 src/volume.js            Windows ana ses
@@ -341,6 +508,8 @@ test/                    birim testleri (node --test)
 ## Teşekkürler
 
 - [twocode.nl](https://twocode.nl) — ilham için.
+- [Deepgram](https://deepgram.com) — canlı ses tanıma ve Ada'nın görüşmelerdeki sesi.
+- [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop) ve [VB-CABLE](https://vb-audio.com/Cable/).
 - [LRCLIB](https://lrclib.net) — ücretsiz, topluluk tarafından tutulan senkronize şarkı sözleri.
 - [MyMemory](https://mymemory.translated.net) — söz çevirisi.
 - [Electron](https://www.electronjs.org) ve [electron-builder](https://www.electron.build).
@@ -351,6 +520,6 @@ test/                    birim testleri (node --test)
 
 MIT · Süleyman Emre Şahan
 
-<sub>Ekran görüntülerindeki şarkılar, projeler ve dersler örnektir.</sub>
+<sub>Görsellerdeki kişiler, görüşmeler, şarkılar, projeler ve dersler örnektir.</sub>
 
 </div>
