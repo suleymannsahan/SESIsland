@@ -3,7 +3,8 @@
 // few words that count while one is running. Everything else said during a call is not a command.
 const { fold } = require('./voice-intents');
 
-const TALK = '(?:konus|gorus)(?:ur musun|abilir misin|sana|)';
+const TALK = '(?:konus|gorus|sohbet et|muhabbet et|cevap ver|devral)(?:ur musun|er misin|ir misin|abilir misin|ebilir misin|sana|sene|)';
+const CHAT = 'Hâl hatır sor, serbestçe sohbet et.';
 const strip = (s) => s.replace(/^[\s,.:;]+|[\s,.:;!?]+$/g, '').trim();
 
 /** "Ahmet'le raporu ..." -> { who: 'Ahmet', rest: 'raporu ...' } */
@@ -25,6 +26,9 @@ function briefOf(text) {
 function callOf(text) {
   const t = strip(String(text || ''));
   const f = fold(t);
+  if (/^(?:benimle )?(?:gorusme )?prova(?:si)? (?:yap(?:alim)?|baslat)$/.test(f)) return { who: '', goal: CHAT, practice: true };
+  // the call has to be made too: that takes the screen, so Claude does it and hands the talk over (talk_for_me)
+  if (/\bara(?:yip|yarak)?\b/.test(f) && /\b(?:yerime|konus|sohbet)\b/.test(f)) return null;
   if (/^(?:gorusmeyi (?:sen )?devral|gorusmeye (?:sen )?gir|gorusme(?:ler)?(?:i|imi|lerimi|leri)? (?:ac|goster)|(?:gorusme|konusma) (?:penceresini|asistanini) ac)$/.test(f)) return /devral$|gir$/.test(f) ? { who: '', goal: '' } : { who: '', goal: '', open: true };
   // the whole task in one go: "Benim yerime Ahmet'le konuş, raporu ne zaman teslim edeceğini sor"
   const long = /\bbenim yerime\b/.test(f) && /\b(?:konus|gorus)(?:up)?\b(?=.*\s\S+\s+\S+)/.test(f) && !new RegExp(`${TALK}$`).test(f);
@@ -34,7 +38,7 @@ function callOf(text) {
   const ws = t.split(/\s+/);
   const fw = ws.map((w) => fold(w));
   let end = fw.length;
-  while (end > 0 && /^(?:konus|gorus|konusur|gorusur|konusabilir|gorusebilir|konussana|gorussene|musun|misin)$/.test(fw[end - 1])) end--;
+  while (end > 0 && /^(?:konus|gorus|konusur|gorusur|konusabilir|gorusebilir|konussana|gorussene|sohbet|muhabbet|cevap|ver|verir|verebilir|et|eder|edebilir|etsene|devral|musun|misin)$/.test(fw[end - 1])) end--;
   const keep = ws.slice(0, end).filter((_w, i) => !/^(?:yerime)$/.test(fw[i]) && !(/^benim$/.test(fw[i]) && fw[i + 1] === 'yerime'));
   const { who, rest } = whoOf(strip(keep.join(' ')));
   return { who, goal: rest ? `${rest[0].toLocaleUpperCase('tr')}${rest.slice(1)} konuş.` : '' };
@@ -62,4 +66,4 @@ function briefWord(text) {
   return '';
 }
 
-module.exports = { briefOf, briefWord, callOf, duringCall };
+module.exports = { CHAT, briefOf, briefWord, callOf, duringCall };

@@ -826,6 +826,9 @@ function setupModules() {
   privacy.on('message', (m) => {
     const list = (x) => (Array.isArray(x) ? x : x ? [x] : []).map(String);
     privacyState = { cam: list(m.cam), mic: list(m.mic) };
+    const talking = privacyState.mic.filter((n) => CALLERS.test(n));
+    if (calls) calls.callers(talking);
+    lookAround();
     mod('privacy', privacyState);
     if (fullscreenHidden) applyVisibility();
   });
@@ -1046,10 +1049,14 @@ function setupVoice() {
   calls = new CallWindow({
     store: plusStore('voice-calls', { calls: [], last: {} }), config, diag,
     liveKey: () => voice.key('live'),
-    ownerName: () => String(config.get().userName || '').trim(),
+    // an account name ("suleymannsahan") is not something to say to a person
+    ownerName: () => { const n = String(config.get().userName || '').trim(); return /^\p{Lu}\p{Ll}+(?:\s\p{L}.*)?$/u.test(n) ? n : ''; },
+    mic: (args) => micDo(args),
+    quiet: (on) => hushMusic(on),
     changed: (who) => send('island:voice', { call: who }),
-    tell: (title, body, asks) => { note({ text: title, say: body, card: true, ok: !asks }); phoneTell('', title, body.slice(0, 400), 'gorusme'); },
+    tell: (title, body, asks, here) => { note({ text: title, say: body, card: true, ok: !asks }); if (!here) phoneTell('', title, body.slice(0, 400), 'gorusme'); },
   });
+  calls.giveBack();
   times = new plus.Times(plusStore('voice-times', { list: [] }));
   fixes = new plus.Fixes(plusStore('voice-fixes', { list: [] }));
   habits = new plus.Habits(plusStore('voice-habits', { pairs: {} }));
@@ -1202,6 +1209,7 @@ function startLive() {
   voiceLive = l;
   l.on('text', (t) => { if (voiceLive === l) {
       // a complete, harmless command: the island acts on it now, not after the pause
+      if (noisy()) t = fromName(t) || t;
       const now = !voiceConfirm && !server.riskNow() && voiceIntents.instant(voiceIntents.addressed(t).rest, { apps: apps.list.map((a) => a.name) });
       send('island:voice', { hearing: t, now });
     } });
@@ -1265,6 +1273,13 @@ async function screenConfig() {
       onStep: (now) => { send('island:voice', { live: { now } }); if (config.get().voiceCursor !== false) theAura().label(now); },
       onAct: (on) => { voiceActing = on; if (on) setPointer(false); },
       onTrail: (x) => { voiceTrail.push(x); },
+      talk: async (a) => {
+        const r = await calls.plan({ who: String(a.who || '').trim(), goal: String(a.goal || '').trim() }, '');
+        note({ ...r, text: 'Benim yerime konuş' });
+        // ready before the call rings: the window, the voice and the microphone
+        if (r.started) await Promise.race([calls.going, new Promise((ok) => setTimeout(ok, 12000))]);
+        return r;
+      },
       guard: (tool, input, onClose) => server.guard(voice.proc ? voice.proc.id : 'asistan', tool, input, onClose),
     });
     await m.start();
@@ -1570,6 +1585,41 @@ function duckSaw(useful) {
   if (duck.was !== null && ++duck.vain >= 2) { duck.vain = 0; duck.rest = Date.now() + 5 * 60000; duckUp(); }
 }
 
+// ---- when Ada should not listen
+// Another program holds the microphone (WhatsApp, Discord, a page): the user is talking to somebody there.
+const CALLERS = /whatsapp|webview|discord|zoom|teams|skype|telegram|slack|webex|signal|facetime|messenger|instagram|chrome|edge|brave|firefox|opera|vivaldi|claude/i;
+const inCall = () => privacyState.mic.some((n) => CALLERS.test(n));
+// Something is playing: words in the room are probably the song's. Only a sentence with "Ada" counts then.
+const noisy = () => { const m = media && media.active(); return !!((spotify && spotify.state && spotify.state.isPlaying) || (m && m.status === 'playing')); };
+let around = '';
+function lookAround() {
+  const s = { away: inCall() && !(calls && calls.on), music: noisy() };
+  if (JSON.stringify(s) === around) return;
+  around = JSON.stringify(s);
+  send('island:voice', { around: s });
+}
+setInterval(() => { if (voiceOnNow) lookAround(); }, 700);
+/** the part from the last "Ada" on, '' without one */
+function fromName(said) { const m = [...String(said).matchAll(/(?:^|[\s,.!?])(ada)(?=[\s,.!?]|$)/giu)].pop(); return m ? said.slice(m.index).replace(/^[\s,.!?]+/, '') : ''; }
+
+// music stops for a call and goes on afterwards
+let hushed = false;
+async function hushMusic(on) {
+  if (on ? hushed || !noisy() : !hushed) return;
+  hushed = on;
+  if (!on && noisy()) return;
+  await transport('toggle').catch(() => {});
+}
+/** scripts/mic.ps1: which microphone is Windows' default */
+function micDo(args) {
+  if (process.platform !== 'win32') return Promise.resolve({ ok: false, error: 'windows değil' });
+  return new Promise((resolve) => {
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(scriptsDir(), 'mic.ps1'), ...args], { windowsHide: true, timeout: 15000 }, (e, out) => {
+      try { resolve(JSON.parse(String(out).trim().split('\n').pop())); } catch { resolve({ ok: false, error: e ? e.message : 'cevap yok' }); }
+    });
+  });
+}
+
 let voiceConfirm = null;    // { run } waiting for "Evet"
 const askFirst = (question, run) => { voiceConfirm = { run }; return { confirm: question }; };
 const mustOk = (r) => { if (r && r.ok === false) throw new Error(r.error); };
@@ -1616,7 +1666,7 @@ const VOICE_DO = {
     send('island:voice', { dict: true });
     return { say: 'Yazıyorum · bitince “dikteyi bitir” de' };
   },
-  call: ({ who, goal, open }, device) => { if (device) throw new Error('Bunu bilgisayarın başındayken söyle'); if (open) { calls.open(); return { say: 'Görüşmeler açık' }; } return calls.plan({ who, goal }, lastHeard.text); },
+  call: ({ who, goal, open, practice }, device) => { if (device) throw new Error('Bunu bilgisayarın başındayken söyle'); if (open) { calls.open(); return { say: 'Görüşmeler açık' }; } return calls.plan({ who, goal, practice }, lastHeard.text); },
   draft: (a) => doDraft(a),
   help: async () => {
     const [w, all] = await Promise.all([voiceWinDo({ c: 'get' }), voiceWinDo({ c: 'windows' })]).catch(() => [{}, {}]);
@@ -1743,6 +1793,12 @@ let followUntil = 0;        // right after an answer the name is not needed
 // device: the phone it came from
 async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
   if (dict && !device) return dictate(said0, soon);
+  // a song or a film in the room: what doesn't call Ada by name is not for it
+  if (!device && !direct && noisy() && !(calls && calls.brief) && !(busy && voiceIntents.isStop(said0))) {
+    const mine = fromName(said0);
+    if (!mine) return soon ? { text: said0, wait: true } : { text: said0, ignored: true };
+    said0 = mine;
+  }
   // about a call. While one is running nothing else counts: the microphone hears the other side too.
   if (calls && !device) {
     const w = (await calls.answer(said0, soon)) || calls.word(said0);
@@ -2586,6 +2642,8 @@ const CALLS = {
     memory: () => ({ shortcuts: shortcuts.list(), learned: learned.list().map(({ key, text, times }) => ({ key, text, times })) }),
     tour: () => { openTour(); return true; },
     calls: () => { calls.open(); return true; },
+    callEnd: () => { calls.end(); return true; },
+    around: () => { around = ''; lookAround(); return true; },
     tourDone: () => { config.set({ voiceToured: true }); return true; },
     tryLiveKey: (k) => tryLiveKey(k),
     listen: (on) => { if (!!on !== voiceOnNow) openVoice(); return true; },
@@ -2607,6 +2665,7 @@ const CALLS = {
     setLiveKey: (k) => { voice.setKey(k, 'live'); if (voiceOnNow) startLive(); return true; },
     ready: (on) => {
       voiceOnNow = !!on;
+      if (on && privacy) privacy.start();   // knows when a call is going on
       if (!on) { dictStop(); duckUp(); setTimeout(() => { if (aura && !voiceOnNow && !(voiceMcp && voiceMcp.active)) aura.close(); }, 1500); stopLive(); voiceEpoch++; followUntil = 0; if (!phone || !phone.clients.size) { voice.close(); coolVoice(); } return true; }
       const ok = !!(voice.key() || voice.key('live'));
       if (!ok) voiceOnNow = false;

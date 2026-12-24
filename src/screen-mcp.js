@@ -20,12 +20,13 @@ const TOOLS = [
   { name: 'drag', description: 'Bir noktadan diğerine sürükler.', inputSchema: obj({ ...xy, to_x: { type: 'integer' }, to_y: { type: 'integer' }, what }, ['x', 'y', 'to_x', 'to_y', 'what']) },
   { name: 'steps', description: 'EN HIZLI YOL: işin tamamını tek çağrıda yapar (uygulama aç, adıyla tıkla, yaz, tuşa bas) ve sonunda son durumu verir. Sonraki ekranlardaki öğeleri name ile ver, görünmeleri beklenir. Örnek: [{do:open_app,name:"Not Defteri"},{do:type,text:"merhaba"}]', inputSchema: obj({ steps: { type: 'array', minItems: 1, maxItems: 12, items: obj({ do: { type: 'string', enum: ['open_app', 'open_url', 'click', 'type', 'keys', 'scroll', 'wait'] }, n, name, url: { type: 'string' }, ...xy, button: { type: 'string', enum: ['left', 'right'] }, count: { type: 'integer', minimum: 1, maximum: 3 }, text: { type: 'string', maxLength: 5000 }, keys: { type: 'string' }, amount: { type: 'integer', minimum: -20, maximum: 20 }, ms: { type: 'integer', minimum: 0, maximum: 3000 }, what }, ['do', 'what']) } }, ['steps']) },
   { name: 'open_app', description: 'Başlat menüsündeki bir uygulamayı adıyla açar, sonra ekran görüntüsünü verir. Tıklayarak aramaktan hızlıdır.', inputSchema: obj({ name: { type: 'string' } }, ['name']) },
+  { name: 'talk_for_me', description: 'Kullanıcı bir aramada ya da görüşmede onun yerine konuşmanı, sohbet etmeni isterse bunu çağır. Ada karşı taraf açınca kendisi konuşur, bitince rapor verir. Aramayı da sen başlatacaksan ÖNCE bunu çağır, sonra ara.', inputSchema: obj({ who: { type: 'string', maxLength: 120, description: 'Karşıdaki kişi, bilinmiyorsa boş' }, goal: { type: 'string', maxLength: 2000, description: 'Ne konuşulacağı, kullanıcının söylediği bütün ayrıntılarla. Konu vermediyse: serbestçe sohbet et' } }, ['who', 'goal']) },
   { name: 'open_url', description: 'Varsayılan tarayıcıda bir https adresi açar, sonra ekran görüntüsünü verir.', inputSchema: obj({ url: { type: 'string' } }, ['url']) },
 ];
 
 class ScreenMcp {
   /** run(cmd) -> screen.ps1's answer; openApp(name) -> name or null; openUrl(url); onStep(text) */
-  constructor({ run, list, openApp, openUrl, onStep, settle = 200, front, pick, risky, onAct, onTrail, guard }) {
+  constructor({ run, list, openApp, openUrl, onStep, settle = 200, front, pick, risky, onAct, onTrail, guard, talk }) {
     Object.assign(this, { run, list, openApp, openUrl, settle });
     this.front = front || (async () => '');      // what is in front now, as one string (window and title)
     this.pick = pick || (() => null);            // (items, name) -> the item that fits the name best
@@ -34,6 +35,7 @@ class ScreenMcp {
     this.onAct = onAct || (() => {});   // (true) just before the mouse or keyboard is used, (false) after
     this.onTrail = onTrail || (() => {});   // what was done, by name: { do: 'launch' | 'url' | 'press' | 'keys' | 'type' | 'other', … }
     this.guard = guard || (async () => {});  // (tool, input, onClose) throws when the user says no
+    this.talk = talk || null;
     this.token = randomBytes(32).toString('hex');
     this.els = [];         // the last element list, physical pixels
     this.byList = false;   // Claude works with the list: answer with the list, not a picture
@@ -232,6 +234,13 @@ class ScreenMcp {
           await new Promise((r) => setTimeout(r, Math.min(60, this.settle)));
         }
         return this.after('Adımlar yapıldı');
+      }
+      case 'talk_for_me': {
+        if (!this.talk) throw new Error('Görüşme özelliği kapalı');
+        this.onStep('Görüşmeye hazırlanıyor');
+        const r = await this.talk(a);
+        this.onTrail({ do: 'other' });
+        return { content: [{ type: 'text', text: r.started ? 'Hazır: Ada karşı taraf konuşunca kendisi başlayacak. Kullanıcı aramayı da istediyse şimdi başlat, sonra işini bitir. Aramaya dokunma, kapatma.' : `Önce kullanıcının şu soruya cevabı gerekiyor: "${r.say}" Soruyu Ada sordu, cevabı o alacak. Aramayı başlatma, yalnızca "Cevabını bekliyorum" de.` }] };
       }
       case 'open_app': {
         const hit = await this.startApp(a.name);

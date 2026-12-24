@@ -6,11 +6,12 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 
 ## [Yayınlanmamış]
 
-## [0.10.2] - 2026-12-24
+## [0.10.3] - 2026-12-24
 
 ### Eklendi
-- **Benim yerime konuş:** Ada, Discord, Zoom, Meet ya da WhatsApp görüşmesinde senin adına konuşur, bitince ne konuşulduğunu raporlar. Görevi sesle anlatırsın, eksik olanı sesli sorar. Kendini hep yapay zekâ asistanı olarak tanıtır, senin adına söz vermez. Araya girip konuşmayı devralabilir ya da ona gizlice not iletebilirsin.
+- **Benim yerime konuş:** Ada, Discord, Zoom, Meet ya da WhatsApp görüşmesinde senin adına konuşur, bitince ne konuşulduğunu raporlar. Görevi sesle anlatırsın, eksik olanı sesli sorar. Karşı taraf açınca kendisi başlar, sohbeti kendi yürütür, arama kapanınca raporu verir. Kendini hep yapay zekâ asistanı olarak tanıtır, senin adına söz vermez. Araya girip konuşmayı devralabilir ya da ona gizlice not iletebilirsin.
 - **Sesli asistan (Ctrl+Alt+S):** açıkken seni dinler. Ses, uygulama, pencere, müzik, sekme, hatırlatma gibi hazır komutları anında yapar, gerisini bilgisayarındaki Claude Code'a verir. İstersen ekranı görüp fareyi ve klavyeyi kullanır.
+- **Gerektiğinde dinlemez:** sen ya da Ada görüşmedeyken mikrofon kapanır, bitince açılır. Müzik çalarken yalnızca “Ada” ile başlayan cümleler sayılır.
 - **Ekran kenarında renkli ışık:** konuşurken sesine göre parlar; Ada düşünürken, çalışırken ve bitirince renk değiştirir.
 - **Ada'nın kendi imleci:** ekranı kullanırken ne yaptığı ayrı, renkli bir imleçte görünür.
 - **Dikte:** "dikteyi başlat" deyince söylediklerin imlecin olduğu yere yazılır; dolgu sözleri siler, "perşembe, pardon cuma" gibi düzeltmeleri anlar.

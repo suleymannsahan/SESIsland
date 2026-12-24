@@ -193,12 +193,14 @@ function stop() {
   au = null;
   $('start').disabled = $('practice').disabled = false;
 }
-const STATES = { listen: 'Dinliyor', think: 'Düşünüyor', talk: 'Ada konuşuyor', mine: 'Sen konuşuyorsun, Ada yalnızca not alıyor', report: 'Rapor hazırlanıyor' };
+const STATES = { wait: 'Karşı tarafın açması bekleniyor. Konuşunca Ada başlar.', listen: 'Dinliyor', think: 'Düşünüyor', talk: 'Ada konuşuyor', mine: 'Sen konuşuyorsun, Ada yalnızca not alıyor', report: 'Rapor hazırlanıyor' };
 function state(s) {
   $('orb').dataset.s = s;
   $('orb').style.setProperty('--v', 0);
   $('live-state').textContent = STATES[s] || '';
-  $('mine').textContent = s === 'mine' ? 'Ada devam etsin' : 'Ben konuşacağım';
+  $('mine').textContent = s === 'wait' ? 'Şimdi başla' : s === 'mine' ? 'Ada devam etsin' : 'Ben konuşacağım';
+  $('end').textContent = s === 'wait' ? 'Vazgeç' : 'Görüşmeyi bitir';
+  $('tell').hidden = s === 'wait';
   $('end').disabled = $('mine').disabled = s === 'report';
 }
 const BY = { ada: 'Ada', owner: 'Senden Ada\'ya' };
@@ -252,6 +254,7 @@ call.on((m) => {
   if (m.ask) { $('asked-text').textContent = m.ask; $('asked').hidden = false; $('tell-text').focus(); }
   if (m.trouble) $('live-msg').textContent = m.trouble;
   if (m.end) { stop(); report(m.end); refresh().catch(() => {}); }
+  else if (m.end === null) { stop(); show('prep'); }
   if (m.fill) fill(m.fill);
 });
 
@@ -260,7 +263,7 @@ $('practice').onclick = () => begin(true);
 $('language').onchange = voices;
 $('get-cable').onclick = () => ask('cable').catch(() => {});
 $('end').onclick = () => ask('end').catch(() => {});
-$('mine').onclick = () => ask('mine', $('orb').dataset.s !== 'mine').catch(() => {});
+$('mine').onclick = () => ($('orb').dataset.s === 'wait' ? ask('now') : ask('mine', $('orb').dataset.s !== 'mine')).catch(() => {});
 $('tell').onsubmit = (e) => { e.preventDefault(); const t = $('tell-text').value.trim(); if (!t) return; $('tell-text').value = ''; $('asked').hidden = true; ask('tell', t).catch(() => {}); };
 $('clear').onclick = async () => { if ($('clear').dataset.sure) { info.calls = await ask('drop', 'all'); past(); } else { $('clear').dataset.sure = 1; $('clear').textContent = 'Emin misin? Hepsini sil'; setTimeout(() => { delete $('clear').dataset.sure; $('clear').textContent = 'Hepsini sil'; }, 4000); } };
 $('rep-del').onclick = async () => { info.calls = await ask('drop', open.id); past(); show('prep'); };
@@ -278,4 +281,13 @@ async function byVoice(o) {
   voices();
   return begin(o.practice);
 }
-const cable = async () => { await ready; await devices(); return outs.some((d) => CABLE.test(d.label)); };
+// right after the window opens the list may still be empty or without names
+const cable = async () => {
+  await ready;
+  for (let i = 0; i < 5; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 250));
+    await devices();
+    if (outs.some((d) => CABLE.test(d.label))) return true;
+  }
+  return false;
+};

@@ -19,6 +19,10 @@
 
   const V = { on: false, opening: false, speech: false, hearing: 0, work: '', steps: [], write: '', now: '', queue: [], live: '', hidden: false, res: null, gen: 0, job: 0, last: 0, level: 0, hints: 0 };
   let A = null;                     // the open microphone
+  // no listening at all: Ada is in a call for the user, or the user is in one himself
+  const shut = () => !!V.call || (V.away && !V.anyway);
+  // music is playing: nothing is shown or lit until somebody says "Ada"
+  const forAda = () => !V.music || !!V.res || /(?:^|[\s,.!?])ada(?=[\s,.!?]|$)/iu.test(V.live);
   let lastErr = '';
   let lastErrAt = 0;
   Ada.voiceOn = () => V.on;
@@ -26,7 +30,7 @@
   // the light round the screen: with your voice, while Claude thinks, while it works
   let lit = 'off';
   function light(level) {
-    const talking = V.speech && !!A && (A.voiced >= 5 || !!V.live);
+    const talking = V.speech && !!A && (A.voiced >= 5 || !!V.live) && forAda();
     const m = talking ? 'speech' : V.work && !V.hidden ? (V.steps.length ? 'work' : 'think') : V.hearing && V.live ? 'think' : 'off';
     if (m === lit && !(m === 'speech' && level !== undefined)) return;
     lit = m;
@@ -62,8 +66,8 @@
           <div data-region="vwrite">${V.write ? `<p class="msg vsay">${esc(V.write)}</p>` : ''}${V.queue.length ? `<p class="fine vq">Sırada: ${V.queue.filter((q) => !q.maybe).map((q) => `“${esc(q.text)}”`).join(', ')}</p>` : ''}</div></div>`,
       };
     }
-    if (V.call && !r) return pill('call', 'working', `<span class="vmic">${MIC}</span><span class="proj">Ada görüşüyor</span><span class="act">${esc(V.call)}</span>`);
-    if (V.speech || (V.live && V.hearing)) return pill('speech', 'working', `<span class="vmic">${MIC}</span><span class="proj vsaid" data-region="vsaid">${V.live ? `<bdi>${esc(V.live)}</bdi>` : 'Dinliyorum'}</span>${bars}`);
+    if (V.call && !r) return pill('call', 'working', `<span class="vmic off">${MIC}</span><span class="proj">${V.call.wait ? 'Aramayı bekliyor' : 'Ada görüşüyor'}</span><span class="act">${esc(V.call.who)}</span>${btn('callend', V.call.wait ? 'Vazgeç' : 'Görüşmeyi bitir')}`);
+    if ((V.speech || (V.live && V.hearing)) && forAda()) return pill('speech', 'working', `<span class="vmic">${MIC}</span><span class="proj vsaid" data-region="vsaid">${V.live ? `<bdi>${esc(V.live)}</bdi>` : 'Dinliyorum'}</span>${bars}`);
     if (r && r.card) {
       return {
         mode: 'card', key: 'voice:card' + r.id, status: r.ok ? 'done' : 'error',
@@ -72,7 +76,7 @@
       };
     }
     if (r) return pill('ok' + r.id, r.ok ? 'done' : 'error', `<span class="vmic">${MIC}</span><span class="proj vtext">${esc(r.say)}</span>${r.text ? `<span class="act vtext">“${esc(r.text)}”</span>` : ''}`);
-    if (V.hearing) return pill('hear', 'working', `<span class="vmic">${MIC}</span><span class="proj">Anlıyorum…</span>`);
+    if (V.hearing && forAda()) return pill('hear', 'working', `<span class="vmic">${MIC}</span><span class="proj">Anlıyorum…</span>`);
     if (V.dict) return pill('dict', 'working', `<span class="vmic">${MIC}</span><span class="proj">Yazıyorum</span><span class="act">bitince “dikteyi bitir” de</span>`);
     return null; // standing by: the island is free for everything else, with a small microphone on it
   };
@@ -167,7 +171,7 @@
     draw();
     chain = chain.then(async () => {
       const r = gen === V.gen && !(a && a.taken === u) ? await ada.call('voice', 'hear', { audio: wav, mime: 'audio/wav', busy: !!V.work, tail, quiet: SILENCE * 64 }) : null;
-      V.hearing--;
+      V.hearing = Math.max(0, V.hearing - 1);
       if (!V.speech) V.live = '';
       if (!r || gen !== V.gen) { draw(); return; }
       if (!r.ok) { fail(r.error); return; }
@@ -244,6 +248,9 @@
     a.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
     a.ctx.close().catch(() => {});
   }
+
+  /** stop listening for now, without turning the assistant off */
+  function deafen() { const had = A && A.buf; closeMic(); V.live = ''; V.hearing = 0; V.gen++; if (had) ada.call('voice', 'drop'); }
 
   async function openMic() {
     const gen = V.gen;
@@ -335,10 +342,11 @@
     if (!st.ok || !st.result) { turnOff(); ada.call('voice', 'tour'); return; }
     await tryMic();
     if (V.on && A) Ada.chime('hello');
+    ada.call('voice', 'around');
   }
   let trying = false;
   async function tryMic() {
-    if (trying || A || !V.on) return;
+    if (trying || A || !V.on || shut()) { if (shut()) V.opening = false; return; }
     trying = true;
     try { await openMic(); } catch (e) {
       V.opening = false;
@@ -365,6 +373,7 @@
       if (V.res.confirm) confirm(false); else { V.res = null; draw(); }
     }
     if (!V.on || trying) return;
+    if (shut()) { if (A) deafen(); return; }
     if (A && (Date.now() - A.at > 6000 || A.want !== (S.config.voiceMic || ''))) closeMic();
     if (!A && Date.now() - V.last > 1500) { V.last = Date.now(); tryMic(); }
   }, 300);
@@ -383,7 +392,16 @@
       const l = cmd.live;
       if (cmd.remote || cmd.remoteEnd) { remote(cmd); return; }
       // something finished by itself (an upload, a project), or Ada has a suggestion
-      if (cmd.call !== undefined) { V.call = cmd.call; draw(); return; }
+      if (cmd.call !== undefined) { V.call = cmd.call; if (shut()) deafen(); draw(); return; }
+      if (cmd.around) {
+        const was = V.away;
+        Object.assign(V, cmd.around);
+        if (!V.away) V.anyway = false;
+        if (shut()) deafen();
+        if (V.on && !V.call && !V.anyway && was !== undefined && !!was !== !!V.away) show({ say: V.away ? 'Görüşmedesin, bitene kadar dinlemiyorum' : 'Yine dinliyorum' });
+        draw();
+        return;
+      }
       if (cmd.dict !== undefined) { V.dict = cmd.dict; draw(); return; }
       if (cmd.note) { if (V.res && V.res.confirm) return; show(cmd.note); return; }
       if (cmd.hearing !== undefined) { if (A && (A.buf || V.hearing)) { V.live = cmd.hearing; draw(); } if (cmd.now && A && A.buf && !A.asking && A.now !== `${A.utter}${cmd.hearing}`) { A.now = `${A.utter}${cmd.hearing}`; soon(A); } return; }
@@ -403,12 +421,15 @@
     const held = now - pressedAt < 350;
     pressedAt = now;
     if (held) return;
+    if (V.call) { ada.call('voice', V.call.wait ? 'callEnd' : 'calls'); return; }
     if (!V.on) turnOn();
+    else if (V.away && !V.anyway) { V.anyway = true; show({ say: 'Dinliyorum' }); }
     else if (V.work) stopWork('Durdurdum, dinlemeye devam ediyorum');
     else if (speaking) { hush(); deafUntil = now + 300; V.res = null; draw(); }
     else { turnOff(); show({ say: 'Dinlemeyi bıraktım' }); }
   });
   Ada.onAct((act) => {
+    if (act === 'voice:callend') { ada.call('voice', 'callEnd'); return true; }
     if (act === 'voice:off') { turnOff(); return true; }
     if (act === 'voice:stop') { stopWork('Durdurdum'); return true; }
     if (act === 'voice:close') { hush(); V.res = null; draw(); return true; }

@@ -15,7 +15,7 @@ class LiveStt extends EventEmitter {
     this.key = key;
     this.urls = url ? [url] : URLS;
     this.query = `?${new URLSearchParams([['model', 'nova-3'], ['language', language], ['encoding', 'linear16'], ['sample_rate', '16000'], ['channels', '1'],
-      ['interim_results', 'true'], ['endpointing', turns ? '450' : 'false'], ...(turns ? [['utterance_end_ms', '1000'], ['vad_events', 'true']] : []), ['smart_format', 'true'], ['punctuate', 'true'], ['mip_opt_out', 'true'], ...terms.map((t) => ['keyterm', t])])}`;
+      ['interim_results', 'true'], ['endpointing', turns ? '400' : 'false'], ...(turns ? [['utterance_end_ms', '1000'], ['vad_events', 'true']] : []), ['smart_format', 'true'], ['punctuate', 'true'], ['mip_opt_out', 'true'], ...terms.map((t) => ['keyterm', t])])}`;
     this.turns = turns;       // 'turn' events: somebody has finished speaking
     this.ws = null;
     this.stopped = false;

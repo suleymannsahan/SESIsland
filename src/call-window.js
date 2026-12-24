@@ -5,7 +5,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const { Call, reportText, isEcho, VOICES } = require('./call');
-const { duringCall, briefOf, briefWord } = require('./call-words');
+const { duringCall, briefOf, briefWord, CHAT } = require('./call-words');
 
 const KEEP = 60;
 
@@ -31,12 +31,40 @@ class CallWindow {
       played: () => { if (this.call) this.call.played(); },
       tell: (t) => { if (this.call) this.call.whisper(String(t)); },
       mine: (on) => { if (this.call) this.call.takeOver(!!on); },
-      end: () => { if (this.call) this.call.goodbye(); },
+      end: () => this.end(),
       finish: () => { if (this.call) this.call.finish('gone'); },
+      now: () => { if (this.call) return this.call.hello(); return null; },
       drop: (id) => { d.store.set({ calls: id === 'all' ? [] : this.list().filter((c) => c.id !== id) }); d.store.saveNow(); return this.list(); },
       copy: (t) => clipboard.writeText(String(t).slice(0, 50000)),
       cable: () => shell.openExternal('https://vb-audio.com/Cable/'),
     };
+  }
+
+  /** by hand: while it rings simply give up, later say goodbye first */
+  end() { const c = this.call; if (!c) return; if (!c.met) c.finish('cancel'); else c.goodbye(); }
+
+  // The programs that hold the microphone now. When the one with the call lets go, the call is over.
+  callers(names) {
+    clearTimeout(this.gone);
+    if (!this.call || this.call.o.practice) return;
+    if (names.length) { this.seen = true; return; }
+    if (this.seen) this.gone = setTimeout(() => { if (this.call) this.call.finish(this.call.met ? 'hangup' : 'nobody'); }, 2500);
+  }
+
+  // Windows' default microphone becomes the cable for the length of the call, so nothing has to be chosen in the call program
+  async lend() {
+    const r = await this.d.mic(['cable']).catch(() => null);
+    if (r && r.was && r.was.length && !r.was.includes(r.cable)) { this.d.store.set({ mics: r.was }); this.d.store.saveNow(); }
+    if (!r || !r.ok) { this.d.diag('görüşme', `mikrofon değişmedi: ${(r && r.error) || ''}`); return false; }
+    return true;
+  }
+  /** also at the next start, if Ada was closed in the middle of a call */
+  async giveBack() {
+    const was = this.d.store.get().mics;
+    if (!was) return;
+    await this.d.mic(['back', ...was]).catch(() => null);
+    this.d.store.set({ mics: null });
+    this.d.store.saveNow();
   }
 
   list() { return d2(this.d.store.get().calls); }
@@ -44,50 +72,45 @@ class CallWindow {
   get isOpen() { return !!this.win && !this.win.isDestroyed(); }
   send(m) { if (this.isOpen) this.win.webContents.send('call:event', m); }
 
-  // ---- the task told by voice: Ada asks for what is missing, then waits for "başla"
-  async plan({ who, goal }, said) {
+  // ---- the task told by voice. Only what is really missing is asked, then Ada gets going by itself.
+  async plan({ who, goal, practice }, said) {
     if (this.call) throw new Error('Bir görüşme zaten sürüyor');
     if (!this.d.liveKey()) throw new Error('Önce Ayarlar, Sesli asistan bölümünden Deepgram anahtarını ekle');
+    this.d.quiet(true);            // a song would answer the questions
     this.open(null, true);
-    this.brief = { who, goal, language: /ingilizce/i.test(String(said || '')) ? 'en' : 'tr', owner: (this.d.store.get().last || {}).owner || this.d.ownerName() };
-    this.brief.cable = await this.run('cable()').catch(() => false);
+    const name = (this.d.store.get().last || {}).owner || this.d.ownerName();
+    this.brief = { who, goal: goal || (who ? CHAT : ''), practice, language: /ingilizce/i.test(String(said || '')) ? 'en' : 'tr', owner: name };
     return this.next();
   }
   run(js) { return this.win.webContents.executeJavaScript(js, true); }
-  next() {
+  async next() {
     const b = this.brief;
-    b.until = Date.now() + 3 * 60 * 1000;
+    b.until = Date.now() + 60 * 1000;
+    clearTimeout(this.forget);
+    this.forget = setTimeout(() => { if (this.brief === b) { this.brief = null; if (!this.call) this.d.quiet(false); } }, 61000);
     const asks = (step, say) => { b.step = step; return { say, card: true, speak: 'always' }; };
-    if (!b.goal) return asks('goal', b.who ? `${b.who} ile ne konuşayım?` : 'Kiminle, ne konuşayım?');
-    if (!b.owner) return asks('owner', 'Kimin adına konuştuğumu söyleyeyim? Adını söyle.');
-    const what = `${b.who ? `${b.who} ile konuşacağım. ` : ''}Konu: ${b.goal.replace(/[.!?]*$/, '.')}`;
-    if (!b.cable) return asks('go', `${what} Bilgisayarda sanal mikrofon yok, o yüzden prova yapabiliriz: karşıdaki sen ol. “Başla” de.`);
-    return asks('go', `${what} Görüşmeye bağlanınca “başla” de.`);
+    if (!b.goal) return asks('goal', 'Kiminle, ne konuşayım?');
+    if (!b.owner) return asks('owner', 'Karşı tarafa kimin adına konuştuğumu söyleyeyim? Adını söyle.');
+    this.brief = null;
+    const cable = await this.run('cable()').catch((e) => { this.d.diag('görüşme', `ses aygıtları: ${e.message}`); return false; });
+    const practice = !!b.practice || !cable;
+    this.going = this.run(`byVoice(${JSON.stringify({ who: b.who, goal: b.goal, owner: b.owner, language: b.language, practice })})`)
+      .then((bad) => { if (bad) { this.d.quiet(false); this.d.tell('Görüşme başlayamadı', bad, true); } }, (e) => this.d.diag('görüşme', e.message));
+    if (practice) return { started: true, say: b.practice ? 'Prova başlıyor, karşıdaki sensin' : 'Bilgisayarda sanal mikrofon yok, seninle prova yapıyorum', card: true };
+    return { started: true, say: `${b.who ? `${b.who} ile` : 'Karşı tarafla'} ben konuşacağım. Aramayı başlat, karşıdaki konuşunca başlarım. Bitene kadar seni dinlemiyorum.`, card: true };
   }
   /** an answer to one of those questions, or null */
   async answer(said, soon) {
     const b = this.brief;
     if (!b || this.call) return null;
     if (Date.now() > b.until) { this.brief = null; return null; }
-    const w = briefWord(said);
-    if (w === 'no') { this.brief = null; if (this.isOpen) this.win.close(); return { say: 'Vazgeçtim' }; }
-    if (b.step !== 'go') {
-      if (soon) return { wait: true };           // a task may have pauses in it
-      const t = String(said).replace(/^\s*ada\b[\s,.:!]*/iu, '').trim();
-      if (t.length < 2) return null;
-      if (b.step === 'owner') b.owner = t.replace(/^(?:benim )?(?:adım|ismim)\s+/iu, '').replace(/[.!?]+$/, '').slice(0, 60);
-      else { const x = briefOf(t); b.who = b.who || x.who; b.goal = x.goal || t; }
-      return this.next();
-    }
-    const more = /^(?:ada[\s,]+)?(?:(?:şunu|bunu) da (?:ekle|sor|söyle)|ayrıca|bir de)[\s,:.]+(.{3,})$/iu.exec(String(said).trim());
-    if (more) { if (soon) return { wait: true }; b.goal = `${b.goal.replace(/[.!?]*$/, '.')} Ayrıca: ${more[1]}`; return this.next(); }
-    if (!w) return null;
-    this.brief = null;
-    const practice = w === 'practice' || !b.cable;
-    if (!this.isOpen) this.open(null, true);
-    this.run(`byVoice(${JSON.stringify({ who: b.who, goal: b.goal, owner: b.owner, language: b.language, practice })})`)
-      .then((bad) => { if (bad) this.d.tell('Görüşme başlayamadı', bad, true); }, (e) => this.d.diag('görüşme', e.message));
-    return { say: practice ? 'Prova başlıyor' : 'Başlıyorum' };
+    if (briefWord(said) === 'no') { this.brief = null; this.d.quiet(false); if (this.isOpen) this.win.close(); return { say: 'Vazgeçtim' }; }
+    if (soon) return { wait: true };           // a task may have pauses in it
+    const t = String(said).replace(/^\s*ada\b[\s,.:!]*/iu, '').trim();
+    if (t.length < 2) return null;
+    if (b.step === 'owner') b.owner = t.replace(/^(?:benim )?(?:adım|ismim)\s+/iu, '').replace(/[.!?]+$/, '').slice(0, 60);
+    else { const x = briefOf(t); b.who = b.who || x.who; b.goal = x.goal || (x.who ? CHAT : t); }
+    return this.next();
   }
 
   open(fill, quietly) {
@@ -115,6 +138,7 @@ class CallWindow {
 
   async start(o) {
     if (this.call) throw new Error('Bir görüşme zaten sürüyor');
+    this.seen = false;
     const key = this.d.liveKey();
     if (!key) throw new Error('Önce Ayarlar, Sesli asistan bölümünden Deepgram anahtarını ekle');
     const s = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -134,6 +158,15 @@ class CallWindow {
     c.on('ask', (q) => { this.send({ ask: q }); this.d.tell('Ada görüşmede sana soruyor', q, true); });
     c.on('end', (r) => {
       if (this.call === c) this.call = null;
+      clearTimeout(this.gone);
+      this.giveBack();
+      this.d.quiet(false);
+      if (!r.report) {
+        this.d.changed(null);
+        this.send({ end: null });
+        this.d.tell('Görüşme olmadı', r.why === 'cancel' || r.why === 'closed' ? 'Vazgeçtim, seni yine dinliyorum.' : 'Kimse cevap vermedi.', false, true);
+        return;
+      }
       const entry = { id: randomUUID(), at: Date.now() - r.ms, ms: r.ms, who: c.o.who, practice: c.o.practice, why: r.why, report: r.report, lines: r.lines.map(({ from, text }) => ({ from, text })) };
       this.d.store.set({ calls: [entry, ...this.list()].slice(0, KEEP) });
       this.d.store.saveNow();
@@ -141,8 +174,10 @@ class CallWindow {
       this.send({ end: entry });
       this.d.tell(entry.who ? `${entry.who} ile görüşme bitti` : 'Görüşme bitti', reportText(r.report));
     });
-    try { await c.start(); } catch (e) { this.call = null; c.over = true; c.removeAllListeners(); clearTimeout(c.cap); c.stt.stop(); c.speaker.stop(); c.claude.stop(); throw e; }
-    this.d.changed(c.o.who || 'Görüşme');
+    this.d.quiet(true);
+    this.d.changed({ who: c.o.who || 'Görüşme', wait: !c.o.practice });
+    c.on('state', (s) => { if (s !== 'wait' && !c.told) { c.told = true; this.d.changed({ who: c.o.who || 'Görüşme', wait: false }); } });
+    try { if (!c.o.practice) await this.lend(); await c.start(); } catch (e) { this.call = null; this.giveBack(); this.d.quiet(false); this.d.changed(null); c.over = true; c.removeAllListeners(); clearTimeout(c.cap); c.stt.stop(); c.speaker.stop(); c.claude.stop(); throw e; }
   }
 
   /** a sentence said to Ada while the window is open -> an answer for the island, or null when it isn't about the call */
@@ -164,7 +199,7 @@ class CallWindow {
     return { say: 'Söylüyorum' };
   }
 
-  stop() { if (this.call) { const c = this.call; this.call = null; c.over = true; c.removeAllListeners(); c.stt.stop(); c.speaker.stop(); c.claude.stop(); } }
+  stop() { clearTimeout(this.gone); this.giveBack(); if (this.call) { const c = this.call; this.call = null; c.over = true; c.removeAllListeners(); c.stt.stop(); c.speaker.stop(); c.claude.stop(); } }
 }
 const d2 = (l) => (Array.isArray(l) ? l : []);
 
