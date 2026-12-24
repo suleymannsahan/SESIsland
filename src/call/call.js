@@ -20,7 +20,8 @@ async function ask(fn, arg) {
 async function devices() {
   const was = $('out').value || info.last.out || '';
   outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
-  const cable = outs.filter((d) => CABLE.test(d.label));
+  // VB-CABLE has two outputs; the plain one is what "CABLE Output" hears
+  const cable = outs.filter((d) => CABLE.test(d.label)).sort((a, b) => /16ch/i.test(a.label) - /16ch/i.test(b.label));
   $('out').replaceChildren(...[...cable, ...outs.filter((d) => !cable.includes(d))].map((d) => new Option(d.label, d.label)));
   if (!cable.length) $('out').prepend(new Option('Sanal mikrofon bulunamadı', ''));
   $('out').value = outs.some((d) => d.label === was) ? was : cable[0] ? cable[0].label : '';

@@ -6,7 +6,7 @@ Her sürüm etiketinde GitHub Actions bu dosyadaki ilgili bölümü sürüm notl
 
 ## [Yayınlanmamış]
 
-## [0.10.1] - 2026-12-24
+## [0.10.2] - 2026-12-24
 
 ### Eklendi
 - **Benim yerime konuş:** Ada, Discord, Zoom, Meet ya da WhatsApp görüşmesinde senin adına konuşur, bitince ne konuşulduğunu raporlar. Görevi sesle anlatırsın, eksik olanı sesli sorar. Kendini hep yapay zekâ asistanı olarak tanıtır, senin adına söz vermez. Araya girip konuşmayı devralabilir ya da ona gizlice not iletebilirsin.

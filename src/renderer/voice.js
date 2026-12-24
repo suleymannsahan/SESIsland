@@ -79,6 +79,7 @@
 
   // ------------------------------------------------------------ speaking (Windows' own Turkish voice)
   const synth = window.speechSynthesis;
+  const CABLE = /cable output|vb-audio|voicemeeter/i;
   const trVoice = () => (synth ? synth.getVoices().find((v) => /^tr\b/i.test(v.lang)) : null) || null;
   if (synth) synth.getVoices(); // the list loads in the background
   let speaking = false;
@@ -252,6 +253,13 @@
     if (want) {
       const d = (await navigator.mediaDevices.enumerateDevices()).find((x) => x.kind === 'audioinput' && x.label === want);
       if (d) audio.deviceId = { exact: d.deviceId };
+    }
+    // a virtual cable makes itself Windows' default microphone when it is installed: nobody speaks into that
+    if (!audio.deviceId) {
+      const all = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === 'audioinput');
+      const real = all.filter((x) => !CABLE.test(x.label) && !['default', 'communications'].includes(x.deviceId));
+      const first = all.find((x) => x.deviceId === 'default');
+      if (first && CABLE.test(first.label) && real.length) audio.deviceId = { exact: real[0].deviceId };
     }
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     if (gen !== V.gen || A) { stream.getTracks().forEach((t) => t.stop()); return; }
