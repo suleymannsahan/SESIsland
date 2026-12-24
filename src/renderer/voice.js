@@ -84,9 +84,9 @@
   let speaking = false;
   let deafUntil = 0;                // don't listen to our own voice
   function hush() { speaking = false; if (synth) synth.cancel(); }
-  function speak(text, r) {
+  function speak(text, r, always) {
     const voice = trVoice();
-    if (!voice || !S.config.voiceTalk || !text || V.call) return;
+    if (!voice || !(S.config.voiceTalk || always) || !text || V.call) return;
     hush();
     const u = new SpeechSynthesisUtterance(text.slice(0, 1200));
     u.voice = voice;
@@ -112,7 +112,7 @@
     V.res = r;
     if (!r.confirm && !V.speech) blink(r.ok);
     if (r.confirm || !r.ok) Ada.chime('ask');
-    if (x.speak) speak(say, r);
+    if (x.speak) speak(say, r, x.speak === 'always');
     draw();
   }
   function fail(e, text) {

@@ -295,3 +295,11 @@ test('görüşme: sözler', () => {
   assert.equal(words.duringCall('şunu söyle: çarşamba olur').text, 'Şunu söyle: çarşamba olur');
   assert.equal(words.duringCall("Chrome'u aç"), null);
 });
+
+test('görüşme: görev baştan sona sesle anlatılır', () => {
+  const c = one("Benim yerime Ahmet'le konuş, raporu ne zaman teslim edeceğini sor, çarşamba bana uygun de.");
+  assert.deepEqual([c.do, c.who, c.goal], ['call', 'Ahmet', 'Raporu ne zaman teslim edeceğini sor, çarşamba bana uygun de']);
+  assert.equal(one('görüşmeleri göster').open, true);
+  assert.equal(one('benim yerime ödevi yap'), null);
+  assert.deepEqual(['Başla.', 'evet başla', 'prova yapalım', 'vazgeç', 'evet', 'hava nasıl'].map(words.briefWord), ['go', 'go', 'practice', 'no', '', '']);
+});

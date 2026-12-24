@@ -6,11 +6,29 @@ const { fold } = require('./voice-intents');
 const TALK = '(?:konus|gorus)(?:ur musun|abilir misin|sana|)';
 const strip = (s) => s.replace(/^[\s,.:;]+|[\s,.:;!?]+$/g, '').trim();
 
-/** -> { who, goal } or null */
+/** "Ahmet'le raporu ..." -> { who: 'Ahmet', rest: 'raporu ...' } */
+function whoOf(text) {
+  const m = /^(.{2,40}?)(?:['’](?:y?l[ae])|\s+(?:ile|beyle|hanımla|hocayla|hocamla))(?=\s|,|$)[\s,]*/iu.exec(text);
+  if (!m) return { who: '', rest: text };
+  return { who: m[0].replace(/['’]y?l[ae][\s,]*$/iu, '').replace(/\s+ile[\s,]*$/iu, '').replace(/(bey|hanım|hoca|hocam)[ly]+[ae][\s,]*$/iu, '$1').trim(), rest: strip(text.slice(m[0].length)) };
+}
+const big = (s) => (s ? s[0].toLocaleUpperCase('tr') + s.slice(1) : '');
+
+/** What Ada is told when it asks "Ne konuşayım?" -> { who, goal } */
+function briefOf(text) {
+  const { who, rest } = whoOf(strip(String(text || '')));
+  const goal = strip(rest.replace(/^(?:benim yerime )?(?:konuş|görüş)(?:up)?(?=[\s,]|$)[\s,]*(?:ve\s+)?/iu, ''));
+  return { who, goal: big(goal) };
+}
+
+/** -> { who, goal, open? } or null */
 function callOf(text) {
   const t = strip(String(text || ''));
   const f = fold(t);
-  if (/^(?:gorusmeyi (?:sen )?devral|gorusmeye (?:sen )?gir|gorusme(?:ler)?(?:i|imi|lerimi|leri)? (?:ac|goster)|(?:gorusme|konusma) (?:penceresini|asistanini) ac)$/.test(f)) return { who: '', goal: '' };
+  if (/^(?:gorusmeyi (?:sen )?devral|gorusmeye (?:sen )?gir|gorusme(?:ler)?(?:i|imi|lerimi|leri)? (?:ac|goster)|(?:gorusme|konusma) (?:penceresini|asistanini) ac)$/.test(f)) return /devral$|gir$/.test(f) ? { who: '', goal: '' } : { who: '', goal: '', open: true };
+  // the whole task in one go: "Benim yerime Ahmet'le konuş, raporu ne zaman teslim edeceğini sor"
+  const long = /\bbenim yerime\b/.test(f) && /\b(?:konus|gorus)(?:up)?\b(?=.*\s\S+\s+\S+)/.test(f) && !new RegExp(`${TALK}$`).test(f);
+  if (long) return briefOf(strip(t.replace(/[\s,]*benim yerime(?=[\s,]|$)[\s,]*/iu, ' ')));
   if (!new RegExp(`\\byerime\\b.*\\b${TALK}$|^${TALK} (?:benim )?yerime$`).test(f)) return null;
   // the same cuts on the words as they were said (fold keeps the number of words)
   const ws = t.split(/\s+/);
@@ -18,10 +36,7 @@ function callOf(text) {
   let end = fw.length;
   while (end > 0 && /^(?:konus|gorus|konusur|gorusur|konusabilir|gorusebilir|konussana|gorussene|musun|misin)$/.test(fw[end - 1])) end--;
   const keep = ws.slice(0, end).filter((_w, i) => !/^(?:yerime)$/.test(fw[i]) && !(/^benim$/.test(fw[i]) && fw[i + 1] === 'yerime'));
-  let rest = strip(keep.join(' '));
-  let who = '';
-  const m = /^(.{2,40}?)(?:['’](?:y?l[ae])|\s+(?:ile|beyle|hanımla|hocayla|hocamla))(?=\s|$)[\s,]*/iu.exec(rest);
-  if (m) { who = m[0].replace(/['’]y?l[ae][\s,]*$/iu, '').replace(/\s+ile[\s,]*$/iu, '').replace(/(bey|hanım|hoca|hocam)[ly]+[ae][\s,]*$/iu, '$1').trim(); rest = strip(rest.slice(m[0].length)); }
+  const { who, rest } = whoOf(strip(keep.join(' ')));
   return { who, goal: rest ? `${rest[0].toLocaleUpperCase('tr')}${rest.slice(1)} konuş.` : '' };
 }
 
@@ -38,4 +53,13 @@ function duringCall(text) {
   return null;
 }
 
-module.exports = { callOf, duringCall };
+/** while Ada waits for "başla": what the owner answers */
+function briefWord(text) {
+  const f = fold(strip(String(text || '').replace(/^\s*ada\b[\s,.:!]*/iu, '')));
+  if (/^(?:vazgec(?:tim)?|iptal(?: et)?|bosver|gerek yok|hayir|dur)$/.test(f)) return 'no';
+  if (/^(?:once )?prova(?: yap(?:alim)?| olsun|yi baslat)?$/.test(f)) return 'practice';
+  if (/^(?:evet|tamam|olur|hadi|hazirim)?\s*(?:basla(?:yabilirsin|yalim|t)?|gorusmeyi baslat|konus|konusabilirsin)$/.test(f)) return 'go';
+  return '';
+}
+
+module.exports = { briefOf, briefWord, callOf, duringCall };

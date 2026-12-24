@@ -5,7 +5,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { BrowserWindow, ipcMain, shell, clipboard } = require('electron');
 const { Call, reportText, isEcho, VOICES } = require('./call');
-const { duringCall } = require('./call-words');
+const { duringCall, briefOf, briefWord } = require('./call-words');
 
 const KEEP = 60;
 
@@ -44,22 +44,68 @@ class CallWindow {
   get isOpen() { return !!this.win && !this.win.isDestroyed(); }
   send(m) { if (this.isOpen) this.win.webContents.send('call:event', m); }
 
-  open(fill) {
+  // ---- the task told by voice: Ada asks for what is missing, then waits for "başla"
+  async plan({ who, goal }, said) {
+    if (this.call) throw new Error('Bir görüşme zaten sürüyor');
+    if (!this.d.liveKey()) throw new Error('Önce Ayarlar, Sesli asistan bölümünden Deepgram anahtarını ekle');
+    this.open(null, true);
+    this.brief = { who, goal, language: /ingilizce/i.test(String(said || '')) ? 'en' : 'tr', owner: (this.d.store.get().last || {}).owner || this.d.ownerName() };
+    this.brief.cable = await this.run('cable()').catch(() => false);
+    return this.next();
+  }
+  run(js) { return this.win.webContents.executeJavaScript(js, true); }
+  next() {
+    const b = this.brief;
+    b.until = Date.now() + 3 * 60 * 1000;
+    const asks = (step, say) => { b.step = step; return { say, card: true, speak: 'always' }; };
+    if (!b.goal) return asks('goal', b.who ? `${b.who} ile ne konuşayım?` : 'Kiminle, ne konuşayım?');
+    if (!b.owner) return asks('owner', 'Kimin adına konuştuğumu söyleyeyim? Adını söyle.');
+    const what = `${b.who ? `${b.who} ile konuşacağım. ` : ''}Konu: ${b.goal.replace(/[.!?]*$/, '.')}`;
+    if (!b.cable) return asks('go', `${what} Bilgisayarda sanal mikrofon yok, o yüzden prova yapabiliriz: karşıdaki sen ol. “Başla” de.`);
+    return asks('go', `${what} Görüşmeye bağlanınca “başla” de.`);
+  }
+  /** an answer to one of those questions, or null */
+  async answer(said, soon) {
+    const b = this.brief;
+    if (!b || this.call) return null;
+    if (Date.now() > b.until) { this.brief = null; return null; }
+    const w = briefWord(said);
+    if (w === 'no') { this.brief = null; if (this.isOpen) this.win.close(); return { say: 'Vazgeçtim' }; }
+    if (b.step !== 'go') {
+      if (soon) return { wait: true };           // a task may have pauses in it
+      const t = String(said).replace(/^\s*ada\b[\s,.:!]*/iu, '').trim();
+      if (t.length < 2) return null;
+      if (b.step === 'owner') b.owner = t.replace(/^(?:benim )?(?:adım|ismim)\s+/iu, '').replace(/[.!?]+$/, '').slice(0, 60);
+      else { const x = briefOf(t); b.who = b.who || x.who; b.goal = x.goal || t; }
+      return this.next();
+    }
+    const more = /^(?:ada[\s,]+)?(?:(?:şunu|bunu) da (?:ekle|sor|söyle)|ayrıca|bir de)[\s,:.]+(.{3,})$/iu.exec(String(said).trim());
+    if (more) { if (soon) return { wait: true }; b.goal = `${b.goal.replace(/[.!?]*$/, '.')} Ayrıca: ${more[1]}`; return this.next(); }
+    if (!w) return null;
+    this.brief = null;
+    const practice = w === 'practice' || !b.cable;
+    if (!this.isOpen) this.open(null, true);
+    this.run(`byVoice(${JSON.stringify({ who: b.who, goal: b.goal, owner: b.owner, language: b.language, practice })})`)
+      .then((bad) => { if (bad) this.d.tell('Görüşme başlayamadı', bad, true); }, (e) => this.d.diag('görüşme', e.message));
+    return { say: practice ? 'Prova başlıyor' : 'Başlıyorum' };
+  }
+
+  open(fill, quietly) {
     if (this.isOpen) {
       if (this.win.isMinimized()) this.win.restore();
-      this.win.show();
-      this.win.focus();
+      if (quietly) this.win.showInactive(); else { this.win.show(); this.win.focus(); }
       if (fill && !this.call) { if (this.ready) this.send({ fill }); else this.fill = fill; }
       return;
     }
     this.fill = fill || null;
     this.ready = false;
     const w = new BrowserWindow({
-      width: 640, height: 800, minWidth: 420, minHeight: 520, title: 'Ada · Benim yerime konuş', backgroundColor: '#0d1520', autoHideMenuBar: true, fullscreenable: false,
+      width: 640, height: 800, minWidth: 420, minHeight: 520, title: 'Ada · Benim yerime konuş', backgroundColor: '#0d1520', autoHideMenuBar: true, fullscreenable: false, show: !quietly,
       webPreferences: { preload: path.join(__dirname, 'call', 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
     });
     this.win = w;
     w.setMenu(null);
+    if (quietly) w.once('ready-to-show', () => w.showInactive());
     w.loadFile(path.join(__dirname, 'call', 'call.html'));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

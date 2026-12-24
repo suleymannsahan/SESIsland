@@ -1616,7 +1616,7 @@ const VOICE_DO = {
     send('island:voice', { dict: true });
     return { say: 'Yazıyorum · bitince “dikteyi bitir” de' };
   },
-  call: ({ who, goal }) => { calls.open({ who, goal }); return { say: 'Hazırla, sonra “görüşmeyi başlat” de' }; },
+  call: ({ who, goal, open }, device) => { if (device) throw new Error('Bunu bilgisayarın başındayken söyle'); if (open) { calls.open(); return { say: 'Görüşmeler açık' }; } return calls.plan({ who, goal }, lastHeard.text); },
   draft: (a) => doDraft(a),
   help: async () => {
     const [w, all] = await Promise.all([voiceWinDo({ c: 'get' }), voiceWinDo({ c: 'windows' })]).catch(() => [{}, {}]);
@@ -1745,7 +1745,7 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
   if (dict && !device) return dictate(said0, soon);
   // about a call. While one is running nothing else counts: the microphone hears the other side too.
   if (calls && !device) {
-    const w = calls.word(said0);
+    const w = (await calls.answer(said0, soon)) || calls.word(said0);
     if (w) return { text: said0, ...w };
     if (calls.on) return soon ? { text: said0, wait: true } : { text: said0, ignored: true };
   }
@@ -1838,7 +1838,7 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
     // a question stops the rest of a longer sentence
     if (r.confirm) return { text, ...r };
     said.push(r.say);
-    speak = speak || !!r.speak;
+    speak = speak || r.speak || false;
   }
   if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask', 'help', 'dictate', 'draft', 'call'].includes(a.do))) lastPlan = { plan };
   const h = config.get().voiceSuggest !== false && !busy ? habits.saw(text, plan) : null;

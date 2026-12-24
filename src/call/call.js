@@ -155,11 +155,11 @@ async function mine(on) {
 
 // ------------------------------------------------------------ the call
 async function begin(practice) {
-  if (goes) return;
+  if (goes) return '';
   $('msg').textContent = '';
   const o = { who: $('who').value.trim(), owner: $('owner').value.trim(), goal: $('goal').value.trim(), facts: $('facts').value.trim(), language: $('language').value, voice: $('voice').value, out: $('out').value, practice: !!practice };
   const miss = !o.owner ? ['owner', 'Adını yaz: Ada kimin adına konuştuğunu söyleyecek.'] : !o.goal ? ['goal', 'Ada\'nın ne konuşacağını yaz.'] : !practice && !o.out ? ['out', 'Önce sanal mikrofonu kur ya da bir ses çıkışı seç. İstersen kurmadan prova yapabilirsin.'] : null;
-  if (miss) { $('msg').textContent = miss[1]; $(miss[0]).focus(); return; }
+  if (miss) { $('msg').textContent = miss[1]; $(miss[0]).focus(); return miss[1]; }
   goes = true;
   $('start').disabled = $('practice').disabled = true;
   try {
@@ -177,10 +177,12 @@ async function begin(practice) {
     a.from = Date.now();
     a.clock = setInterval(() => { $('clock').textContent = mins(Date.now() - a.from); }, 1000);
     await ask('start', o);
+    return '';
   } catch (e) {
     stop();
     show('prep');
     $('msg').textContent = e.name === 'NotAllowedError' ? (practice ? 'Mikrofona izin yok: Windows Ayarlar, Gizlilik, Mikrofon.' : 'Bilgisayarın sesi alınamadı.') : e.message;
+    return $('msg').textContent;
   }
 }
 function stop() {
@@ -264,4 +266,15 @@ $('rep-del').onclick = async () => { info.calls = await ask('drop', open.id); pa
 $('rep-copy').onclick = async () => { await ask('copy', plain(open)); $('rep-copy').textContent = 'Kopyalandı'; };
 $('rep-back').onclick = () => show('prep');
 navigator.mediaDevices.addEventListener('devicechange', () => { if (!goes) devices(); });
-(async () => { await refresh(); await devices(); fill(await ask('waiting')); })();
+const ready = (async () => { await refresh(); await devices(); fill(await ask('waiting')); })();
+// asked for by voice: the same start, without anybody touching the form. -> what went wrong, or ''
+async function byVoice(o) {
+  await ready;
+  if (goes) return '';
+  for (const k of ['who', 'goal', 'owner']) $(k).value = o[k] || '';
+  $('facts').value = '';
+  $('language').value = o.language;
+  voices();
+  return begin(o.practice);
+}
+const cable = async () => { await ready; await devices(); return outs.some((d) => CABLE.test(d.label)); };
