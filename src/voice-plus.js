@@ -176,7 +176,7 @@ const HELP = [
   [/^spotify$/, 'Müzikte', ['Sonraki şarkı', 'Müziği durdur', 'Sesi 30 yap', 'Tarkan çal']],
   [/^explorer$/, 'Dosyalarda', ['İndirilenleri aç', 'Staj defteri dosyasını bul', 'Pencereyi sola al']],
 ];
-const ALWAYS = ["Chrome'u aç", 'Dikteyi başlat', 'Geri al', 'Aynısını yap', '10 dakika sonra çayı hatırlat', 'Günümü özetle', 'Derse başlıyorum'];
+const ALWAYS = ["Chrome'u aç", 'Dikteyi başlat', 'Geri al', 'Aynısını yap', '10 dakika sonra çayı hatırlat', 'Günümü özetle', 'Derse başlıyorum', 'Benim yerime konuş'];
 /** proc: the program in front -> { title, list } */
 function helpFor(proc) {
   const hit = HELP.find(([re]) => re.test(String(proc || '').toLowerCase()));

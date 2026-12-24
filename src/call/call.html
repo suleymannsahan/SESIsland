@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+  <title>Ada · Benim yerime konuş</title>
+  <link rel="stylesheet" href="call.css">
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+
+  <main id="prep">
+    <h1>Benim yerime konuş</h1>
+    <p class="lead">Ada görüşmeye katılır, karşıdakinin söylediklerine göre konuşur, bitince sana ne konuşulduğunu anlatır.</p>
+
+    <div class="two">
+      <div><label for="who">Kiminle?</label><input id="who" maxlength="120" placeholder="Ahmet, proje arkadaşım"></div>
+      <div><label for="owner">Senin adın</label><input id="owner" maxlength="60" placeholder="Karşıya söylenecek ad"></div>
+    </div>
+    <label for="goal">Ne konuşulsun?</label>
+    <textarea id="goal" rows="3" maxlength="2000" placeholder="Raporu ne zaman teslim edeceğini öğren. Çarşamba bana uygun."></textarea>
+    <label for="facts">Paylaşabileceği bilgiler <span>istersen</span></label>
+    <textarea id="facts" rows="2" maxlength="3000" placeholder="Hafta içi 17.00'den sonra müsaidim. Ada burada yazmayanı söylemez."></textarea>
+
+    <div class="two">
+      <div><label for="voice">Ses</label><select id="voice"></select></div>
+      <div><label for="language">Görüşmenin dili</label><select id="language"><option value="tr">Türkçe</option><option value="en">İngilizce</option></select></div>
+    </div>
+    <label for="out">Ada'nın sesi nereye gitsin?</label>
+    <select id="out"></select>
+    <div id="cable" class="box" hidden>
+      <b>Karşı tarafın Ada'yı duyması için sanal mikrofon gerekiyor</b>
+      <ol>
+        <li><button class="link" id="get-cable">VB-CABLE</button> programını kur (ücretsiz), bilgisayarı yeniden başlat.</li>
+        <li>Discord, Zoom, Meet ya da WhatsApp'ta mikrofon olarak <b>CABLE Output</b> seç.</li>
+        <li>Windows'un hoparlörü eskisi gibi kalsın.</li>
+      </ol>
+    </div>
+    <p id="cable-ok" class="fine" hidden>Görüşme programında mikrofonu <b>CABLE Output</b> yap. Bitince kendi mikrofonuna geri al.</p>
+
+    <p class="fine">Ada her görüşmenin başında yapay zekâ asistanı olduğunu ve konuşmanın yazıya döküldüğünü söyler. Senin adına söz vermez, ödeme ya da anlaşma kabul etmez; bunları sana bırakır. Bilgisayardan çıkan sesler Deepgram'a, yazısı Claude'a gider. Müzik ve bildirimleri kapatman iyi olur.</p>
+    <p id="msg" class="msg" role="status"></p>
+    <div class="go"><button id="practice" class="quiet">Önce benimle prova yap</button><button id="start">Görüşmeyi başlat</button></div>
+
+    <section id="past" hidden>
+      <div class="head"><h2>Görüşmeler</h2><button class="link" id="clear">Hepsini sil</button></div>
+      <ul id="list"></ul>
+    </section>
+  </main>
+
+  <main id="live" hidden>
+    <header><i id="orb" data-s="listen" aria-hidden="true"></i><div><h1 id="live-who"></h1><p id="live-state" role="status"></p></div><time id="clock">0:00</time></header>
+    <div id="lines" class="lines" aria-live="polite"></div>
+    <div id="asked" class="box" hidden><b>Ada sana soruyor</b><p id="asked-text"></p></div>
+    <form id="tell"><input id="tell-text" maxlength="1000" autocomplete="off" aria-label="Ada'ya fısılda" placeholder="Ada'ya fısılda, karşıdaki duymaz"><button>Gönder</button></form>
+    <p id="live-msg" class="msg" role="status"></p>
+    <div class="go"><button id="mine" class="quiet">Ben konuşacağım</button><button id="end" class="stop">Görüşmeyi bitir</button></div>
+  </main>
+
+  <main id="report" hidden>
+    <h1 id="rep-who"></h1>
+    <p id="rep-when" class="fine"></p>
+    <p id="rep-sum" class="lead"></p>
+    <div id="rep-parts"></div>
+    <details><summary>Konuşmanın tamamı</summary><div id="rep-lines" class="lines"></div></details>
+    <div class="go"><button id="rep-del" class="quiet">Sil</button><button id="rep-copy" class="line">Raporu kopyala</button><button id="rep-back">Tamam</button></div>
+  </main>
+  <script src="call.js"></script>
+</body>
+</html>

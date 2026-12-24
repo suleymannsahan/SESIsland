@@ -62,6 +62,7 @@
           <div data-region="vwrite">${V.write ? `<p class="msg vsay">${esc(V.write)}</p>` : ''}${V.queue.length ? `<p class="fine vq">Sırada: ${V.queue.filter((q) => !q.maybe).map((q) => `“${esc(q.text)}”`).join(', ')}</p>` : ''}</div></div>`,
       };
     }
+    if (V.call && !r) return pill('call', 'working', `<span class="vmic">${MIC}</span><span class="proj">Ada görüşüyor</span><span class="act">${esc(V.call)}</span>`);
     if (V.speech || (V.live && V.hearing)) return pill('speech', 'working', `<span class="vmic">${MIC}</span><span class="proj vsaid" data-region="vsaid">${V.live ? `<bdi>${esc(V.live)}</bdi>` : 'Dinliyorum'}</span>${bars}`);
     if (r && r.card) {
       return {
@@ -85,7 +86,7 @@
   function hush() { speaking = false; if (synth) synth.cancel(); }
   function speak(text, r) {
     const voice = trVoice();
-    if (!voice || !S.config.voiceTalk || !text) return;
+    if (!voice || !S.config.voiceTalk || !text || V.call) return;
     hush();
     const u = new SpeechSynthesisUtterance(text.slice(0, 1200));
     u.voice = voice;
@@ -374,6 +375,7 @@
       const l = cmd.live;
       if (cmd.remote || cmd.remoteEnd) { remote(cmd); return; }
       // something finished by itself (an upload, a project), or Ada has a suggestion
+      if (cmd.call !== undefined) { V.call = cmd.call; draw(); return; }
       if (cmd.dict !== undefined) { V.dict = cmd.dict; draw(); return; }
       if (cmd.note) { if (V.res && V.res.confirm) return; show(cmd.note); return; }
       if (cmd.hearing !== undefined) { if (A && (A.buf || V.hearing)) { V.live = cmd.hearing; draw(); } if (cmd.now && A && A.buf && !A.asking && A.now !== `${A.utter}${cmd.hearing}`) { A.now = `${A.utter}${cmd.hearing}`; soon(A); } return; }

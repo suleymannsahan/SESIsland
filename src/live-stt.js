@@ -10,12 +10,13 @@ const URLS = ['wss://api.eu.deepgram.com/v1/listen', 'wss://api.deepgram.com/v1/
 const TERMS = ['Ada', 'Chrome', 'Spotify', 'YouTube', 'WhatsApp', 'Discord', 'VS Code', 'Claude', 'Arduino', 'ESP32'];
 
 class LiveStt extends EventEmitter {
-  constructor(key, { url, terms = TERMS } = {}) {
+  constructor(key, { url, terms = TERMS, language = 'tr', turns = false } = {}) {
     super();
     this.key = key;
     this.urls = url ? [url] : URLS;
-    this.query = `?${new URLSearchParams([['model', 'nova-3'], ['language', 'tr'], ['encoding', 'linear16'], ['sample_rate', '16000'], ['channels', '1'],
-      ['interim_results', 'true'], ['endpointing', 'false'], ['smart_format', 'true'], ['punctuate', 'true'], ['mip_opt_out', 'true'], ...terms.map((t) => ['keyterm', t])])}`;
+    this.query = `?${new URLSearchParams([['model', 'nova-3'], ['language', language], ['encoding', 'linear16'], ['sample_rate', '16000'], ['channels', '1'],
+      ['interim_results', 'true'], ['endpointing', turns ? '450' : 'false'], ...(turns ? [['utterance_end_ms', '1000'], ['vad_events', 'true']] : []), ['smart_format', 'true'], ['punctuate', 'true'], ['mip_opt_out', 'true'], ...terms.map((t) => ['keyterm', t])])}`;
+    this.turns = turns;       // 'turn' events: somebody has finished speaking
     this.ws = null;
     this.stopped = false;
     this.done = '';           // finished pieces of the sentence
@@ -60,12 +61,16 @@ class LiveStt extends EventEmitter {
   push(pcm) { if (this.open) this.ws.send(pcm); }
 
   message(m) {
+    if (this.turns && m.type === 'UtteranceEnd') { this.turn(); return; }
     if (m.type !== 'Results') return;
     const t = String((m.channel && m.channel.alternatives && m.channel.alternatives[0] && m.channel.alternatives[0].transcript) || '').trim();
     if (m.is_final) { if (t) this.done = `${this.done} ${t}`.trim(); this.part = ''; } else this.part = t;
     if (t) this.emit('text', this.text);
+    if (this.turns && m.speech_final) this.turn();
     if (m.from_finalize) { const w = this.waits.shift(); if (w) w(); }
   }
+
+  turn() { const t = this.text; this.clear(); if (t) this.emit('turn', t); }
 
   /** Everything said so far, for sure. */
   finalize(ms = 900) {

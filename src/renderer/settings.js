@@ -410,6 +410,7 @@
     $('bd-dir').textContent = !b.dir ? 'Klasör seçilmedi.' : !b.kind ? `${b.dir} · bu klasörde PlatformIO ya da Arduino projesi yok` : `${b.dir} · ${b.kind === 'pio' ? 'PlatformIO' : 'Arduino'} projesi${b.tool ? '' : ' · yükleme aracı bulunamadı'}`;
   }
   $('tour').addEventListener('click', () => ada.call('voice', 'tour'));
+  $('call-open').addEventListener('click', () => ada.call('voice', 'calls'));
   $('sp-clear').addEventListener('click', async () => { await ada.call('voice', 'clearSpeed'); showPlus(); });
   $('bd-pick').addEventListener('click', async () => { await ada.call('voice', 'pickFolder', 'board'); showPlus(); });
   $('pr-pick').addEventListener('click', async () => {

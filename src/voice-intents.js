@@ -247,6 +247,8 @@ function one(input, ctx = {}) {
   if (pm && pm[1] === '') pm[1] = 'Ada';
   if (pm) return { do: 'project', name: clean(pm[1] || ''), text: clean(pm[2]) };
   if (/^(?:dikteyi? (?:baslat|ac|et|yap)|dikte|dikte moduna? gec|(?:soylediklerimi|dediklerimi) yaz|yazmaya basla)$/.test(t)) return { do: 'dictate' };
+  const cl = require('./call-words').callOf(raw);
+  if (cl) return { do: 'call', ...cl };
   const df = draftOf(raw);
   if (df) return { do: 'draft', ...df };
   const tj = textJob(raw);

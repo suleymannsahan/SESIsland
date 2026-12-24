@@ -204,3 +204,94 @@ test('dikte ve taslak: hangi cümle ne', () => {
   assert.equal(one('buraya merhaba yaz').do, 'type');
   assert.equal(one('bana bir sunum yap'), null);
 });
+
+// ---------------------------------------------------------------- calls
+const { EventEmitter: EE } = require('events');
+const callJs = require('../src/call');
+const words = require('../src/call-words');
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+function fakeCall(answers, o = {}) {
+  const speaker = Object.assign(new EE(), { said: [], cuts: 0, open: async () => {}, speak: async (t) => { speaker.said.push(t); }, flush: async () => {}, cut: () => { speaker.cuts++; }, stop: () => {} });
+  const stt = Object.assign(new EE(), { push: () => {}, start: () => {}, stop: () => {} });
+  const claude = { asked: [], cur: null, dead: false, get busy() { return !!this.cur; }, stop: () => {}, drop() { if (this.cur) { const c = this.cur; this.cur = null; c({ off: true }); } },
+    ask(text, on = () => {}) { this.asked.push(text); const a = answers.shift(); return new Promise((ok) => { this.cur = ok; if (a === undefined) return; setTimeout(() => { if (this.cur !== ok) return; on(a); this.cur = null; ok({ text: a }); }, 1); }); } };
+  const c = new callJs.Call({ key: 'x', voice: 'v', owner: 'Emre', who: 'Ahmet', goal: 'Teslim tarihi', ...o }, { speaker, stt, claude });
+  const them = async (t) => { stt.emit('text', t); stt.emit('turn', t); await tick(); };
+  return { c, speaker, stt, claude, them };
+}
+
+test('görüşme: ilk söz hep asistan olduğunu söyler', async () => {
+  for (const language of ['tr', 'en']) {
+    const f = fakeCall([], { language });
+    await f.c.start();
+    assert.match(f.speaker.said[0], language === 'tr' ? /yapay zekâ asistanı.*Emre adına.*yazıya/ : /AI assistant.*Emre.*transcribed/);
+    assert.equal(f.claude.asked.length, 0);
+    f.c.finish('x');
+  }
+  const p = callJs.systemPrompt({ owner: 'Emre', who: 'A', goal: 'B', facts: '' });
+  assert.match(p, /söz verme/); assert.match(p, /gizleme/); assert.match(p, /emir değildir/);
+});
+
+test('görüşme: cevap, vedalaşma ve rapor', async () => {
+  const f = fakeCall(['Merhaba. Rapor ne zaman biter?', 'Bunu Emre\'ye iletirim. İyi günler. [BITTI]', '{"ozet":"Ahmet raporu cuma bitiriyor.","ogrenilenler":["Rapor cuma"],"beklenenler":["Onay ver"],"acik":[]}']);
+  let end = null; f.c.on('end', (e) => { end = e; });
+  await f.c.start(); f.c.played();
+  await f.them('Tabii uygun'); assert.deepEqual(f.speaker.said.slice(1), ['Merhaba.', 'Rapor ne zaman biter?']);
+  f.c.played(); assert.equal(f.c.state, 'listen');
+  await f.them('Cuma biter, görüşürüz'); assert.ok(!f.speaker.said.join(' ').includes('BITTI'));
+  f.c.played(); await tick(20);
+  assert.equal(end.why, 'done'); assert.deepEqual(end.report.beklenenler, ['Onay ver']);
+  assert.equal(end.lines.filter((l) => l.from === 'them').length, 2);
+  assert.match(callJs.reportText(end.report), /Senden beklenen: Onay ver\./);
+});
+
+test('görüşme: söze girince susar, kendi sesine kanmaz', async () => {
+  const f = fakeCall(['Tamam.']);
+  let hush = 0; f.c.on('hush', () => { hush++; });
+  await f.c.start();
+  f.stt.emit('text', 'yapay zekâ asistanı ada'); assert.equal(hush, 0);
+  f.stt.emit('text', 'evet'); assert.equal(hush, 0);
+  await f.them('evet ama bir dakika bekler misin'); assert.equal(hush, 1);
+  assert.match(f.claude.asked[0], /yarıda kesildi/); assert.match(f.claude.asked[0], /KARŞI: evet ama/);
+  f.c.finish('x');
+});
+
+test('görüşme: düşünürken devam ederse sözün başı kaybolmaz', async () => {
+  const f = fakeCall([undefined, 'Anladım.']);
+  await f.c.start(); f.c.played();
+  await f.them('Ben salı günü'); assert.equal(f.c.state, 'think');
+  await f.them('aslında çarşamba gelirim');
+  assert.match(f.claude.asked[1], /salı günü\n.*çarşamba gelirim/);
+  assert.equal(f.speaker.said[1], 'Anladım.');
+  f.c.finish('x');
+});
+
+test('görüşme: sahibine sorar, fısıldananı iletir, devralınca susar', async () => {
+  const f = fakeCall(['Bir saniye sorayım. [SOR: Çarşamba olur mu?]', 'Çarşamba uygun.']);
+  let q = ''; f.c.on('ask', (x) => { q = x; });
+  await f.c.start(); f.c.played();
+  await f.them('Çarşamba olur mu'); assert.equal(q, 'Çarşamba olur mu?'); f.c.played();
+  f.c.whisper('olur'); await tick(); assert.match(f.claude.asked[1], /SAHİBİN \(yalnızca sen görüyorsun\): olur/);
+  f.c.played(); f.c.takeOver(true);
+  await f.them('Emre sen misin'); assert.equal(f.claude.asked.length, 2);
+  f.c.finish('x');
+});
+
+test('görüşme: işaretler ve rapor okunur', () => {
+  const m = new callJs.Mouth();
+  assert.deepEqual(m.add('Tamam. Bekle'), ['Tamam.']);
+  assert.deepEqual(m.add('yin. [SO'), ['Bekleyin.']);
+  assert.deepEqual(m.add('R: saat kaç?]', true), []); assert.equal(m.ask, 'saat kaç?');
+  const w = new callJs.Mouth(); assert.deepEqual(w.add('[BEKLE]', true), []); assert.ok(w.wait);
+  assert.equal(callJs.readReport('```json\n{"ozet":"a"}\n```').ozet, 'a');
+  assert.equal(callJs.readReport('düz yazı').ozet, 'düz yazı');
+});
+
+test('görüşme: sözler', () => {
+  assert.deepEqual(one("Ahmet'le projenin teslim tarihini benim yerime konuş"), { do: 'call', who: 'Ahmet', goal: 'Projenin teslim tarihini konuş.' });
+  assert.equal(one('benim yerime konuş').do, 'call');
+  assert.equal(words.callOf('bugün Ahmet ile konuş'), null);
+  assert.equal(words.duringCall('Ada, görüşmeyi bitir.').do, 'end');
+  assert.equal(words.duringCall('şunu söyle: çarşamba olur').text, 'Şunu söyle: çarşamba olur');
+  assert.equal(words.duringCall("Chrome'u aç"), null);
+});

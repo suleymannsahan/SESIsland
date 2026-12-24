@@ -41,6 +41,7 @@ const { ScreenMcp } = require('./screen-mcp');
 const { LiveStt } = require('./live-stt');
 const { Aura } = require('./aura');
 const plus = require('./voice-plus');
+const { CallWindow } = require('./call-window');
 const { TextClaude } = require('./text-claude');
 const board = require('./board');
 const dictation = require('./dictation');
@@ -137,6 +138,7 @@ let voiceWin = null;        // scripts/window.ps1 and scripts/screen.ps1, runnin
 let voiceScreen = null;
 let voiceUia = null;
 let phone = null;           // the page for the phone, while it is turned on
+let calls = null;           // calls Ada makes for you (src/call-window.js)
 let voiceLive = null;       // the live speech-to-text connection
 let voiceMcp = null;
 let voiceTrail = [];        // what Claude did on the screen for the sentence it is working on
@@ -1041,6 +1043,13 @@ function setupVoice() {
   voiceVault = vault;
   shortcuts = new Shortcuts(new Store(app.getPath('userData'), 'voice-shortcuts', { list: [] }));
   const plusStore = (name, d) => new Store(app.getPath('userData'), name, d);
+  calls = new CallWindow({
+    store: plusStore('voice-calls', { calls: [], last: {} }), config, diag,
+    liveKey: () => voice.key('live'),
+    ownerName: () => String(config.get().userName || '').trim(),
+    changed: (who) => send('island:voice', { call: who }),
+    tell: (title, body, asks) => { note({ text: title, say: body, card: true, ok: !asks }); phoneTell('', title, body.slice(0, 400), 'gorusme'); },
+  });
   times = new plus.Times(plusStore('voice-times', { list: [] }));
   fixes = new plus.Fixes(plusStore('voice-fixes', { list: [] }));
   habits = new plus.Habits(plusStore('voice-habits', { pairs: {} }));
@@ -1144,7 +1153,7 @@ const LIGHTS = ['off', 'speech', 'think', 'work', 'done', 'error'];
 ipcMain.on('voice:light', (e, m) => {
   if (!win || e.sender !== win.webContents || !m || !LIGHTS.includes(m.mode)) return;
   // not over a game or a film
-  if (m.mode === 'speech') duckDown(); else { clearTimeout(duck.off); duck.off = setTimeout(duckUp, 500); }
+  if (m.mode === 'speech' && !(calls && calls.on)) duckDown(); else { clearTimeout(duck.off); duck.off = setTimeout(duckUp, 500); }
   const away = fullscreenHidden && config.get().hideFullscreen;
   theAura().light(away ? 'off' : m.mode, Number.isFinite(m.level) ? Math.max(0, Math.min(1, m.level)) : undefined);
 });
@@ -1607,6 +1616,7 @@ const VOICE_DO = {
     send('island:voice', { dict: true });
     return { say: 'Yazıyorum · bitince “dikteyi bitir” de' };
   },
+  call: ({ who, goal }) => { calls.open({ who, goal }); return { say: 'Hazırla, sonra “görüşmeyi başlat” de' }; },
   draft: (a) => doDraft(a),
   help: async () => {
     const [w, all] = await Promise.all([voiceWinDo({ c: 'get' }), voiceWinDo({ c: 'windows' })]).catch(() => [{}, {}]);
@@ -1733,6 +1743,12 @@ let followUntil = 0;        // right after an answer the name is not needed
 // device: the phone it came from
 async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
   if (dict && !device) return dictate(said0, soon);
+  // about a call. While one is running nothing else counts: the microphone hears the other side too.
+  if (calls && !device) {
+    const w = calls.word(said0);
+    if (w) return { text: said0, ...w };
+    if (calls.on) return soon ? { text: said0, wait: true } : { text: said0, ignored: true };
+  }
   const { named: byName, rest } = voiceIntents.addressed(said0);
   const named = byName || !!direct;
   let text = fixes.apply(rest || said0);
@@ -1824,7 +1840,7 @@ async function voiceHandle(said0, { busy, soon, direct, open, device } = {}) {
     said.push(r.say);
     speak = speak || !!r.speak;
   }
-  if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask', 'help', 'dictate', 'draft'].includes(a.do))) lastPlan = { plan };
+  if (!plan.some((a) => ['again', 'undo', 'power', 'that', 'day', 'ask', 'help', 'dictate', 'draft', 'call'].includes(a.do))) lastPlan = { plan };
   const h = config.get().voiceSuggest !== false && !busy ? habits.saw(text, plan) : null;
   if (h) setTimeout(() => suggest(h), 3500);
   return { text, say: said.join(' · '), speak, card, ok, list };
@@ -1920,7 +1936,7 @@ setInterval(lookFresh, 30000);
 // the new version starts by itself once you have left the computer alone for a while and nothing is going on
 setInterval(() => {
   if (!freshTold || !isFresh() || updateReady || powerMonitor.getSystemIdleTime() < 120 || Date.now() - lastHeard.at < 120000) return;
-  const busy = (voice && voice.proc && voice.proc.turn) || boardJob || voiceConfirm || [...coders.values()].some((v) => v.proc && v.proc.turn) || (server && server.pending.size) || (pomo && pomo.phase !== 'idle') || (phone && [...phone.clients].some((c) => c.front)) || (settingsWin && !settingsWin.isDestroyed()) || (tourWin && !tourWin.isDestroyed());
+  const busy = (calls && (calls.on || calls.isOpen)) || (voice && voice.proc && voice.proc.turn) || boardJob || voiceConfirm || [...coders.values()].some((v) => v.proc && v.proc.turn) || (server && server.pending.size) || (pomo && pomo.phase !== 'idle') || (phone && [...phone.clients].some((c) => c.front)) || (settingsWin && !settingsWin.isDestroyed()) || (tourWin && !tourWin.isDestroyed());
   if (!busy) restartAda();
 }, 20000);
 
@@ -2569,6 +2585,7 @@ const CALLS = {
     heard: () => voiceHeard,
     memory: () => ({ shortcuts: shortcuts.list(), learned: learned.list().map(({ key, text, times }) => ({ key, text, times })) }),
     tour: () => { openTour(); return true; },
+    calls: () => { calls.open(); return true; },
     tourDone: () => { config.set({ voiceToured: true }); return true; },
     tryLiveKey: (k) => tryLiveKey(k),
     listen: (on) => { if (!!on !== voiceOnNow) openVoice(); return true; },
@@ -2967,6 +2984,7 @@ app.on('before-quit', () => {
   duckUp();
   if (sysVol && sysVol.setTimer) sysVol.write(`set ${sysVol.pendingSet}`);
   if (texter) texter.stop();
+  if (calls) { calls.stop(); calls.d.store.saveNow(); }
   for (const v of coders.values()) v.close();
   if (boardJob) boardJob.stop();
   if (serial) serial.close();
