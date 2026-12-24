@@ -37,9 +37,6 @@ A voice assistant for Windows, and a small island that lives at the top of your 
 >
 > Ada's interface is in Turkish. The screenshots below show the Turkish UI; labels in this README are translated.
 
-> [!IMPORTANT]
-> **The voice assistant arrives with 0.11, which is not released yet.** For now the button above downloads 0.7.6: the island and its tabs, without the assistant. To try it today, [run it from source](#development).
-
 <details>
 <summary><b>Contents</b></summary>
 

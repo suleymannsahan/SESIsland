@@ -35,9 +35,6 @@ Windows için sesli asistan ve ekranın üstünde yaşayan küçük bir ada.
 
 > **SESIsland mı, Ada mı?** İkisi aynı şey. Uygulamanın adı **Ada**, deponun adı **SESIsland**. Kurulum dosyası, menüler ve ayarlar hep "Ada" der.
 
-> [!IMPORTANT]
-> **Sesli asistan 0.11 ile geliyor ve henüz yayınlanmadı.** Yukarıdaki düğme şimdilik 0.7.6'yı indirir; onda ada ve sekmeler var, sesli asistan yok. Hemen denemek istersen [kaynak koddan çalıştırabilirsin](#geliştirme).
-
 <table>
 <tr>
 <td width="33%" valign="top"><h3>🎙️ Söyle, yapsın</h3>Uygulama açar, sesi kısar, yazı yazar, ekranda tıklar. Hazır komutlar hemen, gerisi Claude ile.</td>
